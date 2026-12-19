@@ -8,7 +8,7 @@ import pytest
 from cotbridge.inputs.gps_sim import Motion, Route, Waypoint, replay, to_nmea
 from cotbridge.inputs.nmea import FixAssembler
 
-GPX = Path(__file__).parent.parent / "data" / "ucla_walk.gpx"
+GPX = Path(__file__).parent.parent / "data" / "sf_drive.gpx"
 NOW = datetime(2026, 12, 19, 20, 0, 0, 250_000, tzinfo=UTC)
 
 # 10 s north, then 10 s standing still.
@@ -49,18 +49,14 @@ def test_unusable_routes_are_rejected(waypoints: list[Waypoint]) -> None:
         Route(waypoints)
 
 
-def test_bundled_route_is_a_walk_that_ends_where_it_starts() -> None:
+def test_bundled_route_is_the_one_minute_drive_that_goes_with_the_video() -> None:
     route = Route.from_gpx(GPX)
-    first, last = route.at(0), route.at(route.duration - 0.001)
-    assert (last.lat, last.lon) == (
-        pytest.approx(first.lat, abs=1e-5),
-        pytest.approx(first.lon, abs=1e-5),
-    )
+    assert route.duration == pytest.approx(1199 / 20, abs=0.01)  # 1200 frames at 20 fps
     for second in range(int(route.duration)):
         motion = route.at(second)
-        assert 34.06 < motion.lat < 34.08
-        assert -118.45 < motion.lon < -118.43
-        assert motion.speed_mps == pytest.approx(1.4, abs=0.1)
+        assert 37.720 < motion.lat < 37.731
+        assert -122.473 < motion.lon < -122.471
+        assert 5 < motion.speed_mps < 21
 
 
 @pytest.mark.parametrize("content", ["", "<gpx/>", "<gpx><trkpt lat='1' lon='1'/></gpx>"])
@@ -93,7 +89,9 @@ async def _collect(seconds: float, rate_hz: float) -> int:
 
     async def consume() -> None:
         nonlocal count
-        async for _ in replay(ROUTE, rate_hz=rate_hz, geoid_separation=0):
+        async for _ in replay(
+            ROUTE, start=asyncio.get_running_loop().time(), rate_hz=rate_hz, geoid_separation=0
+        ):
             count += 1
 
     with pytest.raises(TimeoutError):
@@ -109,7 +107,7 @@ def test_replay_runs_at_the_configured_rate() -> None:
 def test_replay_skips_missed_epochs_instead_of_bursting() -> None:
     async def stall() -> float:
         loop = asyncio.get_running_loop()
-        sentences = replay(ROUTE, rate_hz=10, geoid_separation=0)
+        sentences = replay(ROUTE, start=loop.time(), rate_hz=10, geoid_separation=0)
         await anext(sentences)
         await anext(sentences)
         await asyncio.sleep(0.55)  # A slow consumer misses the epochs at 0.1 to 0.5 s.

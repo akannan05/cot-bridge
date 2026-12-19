@@ -11,9 +11,6 @@ from typing import Final
 EARTH_RADIUS_M: Final = 6_371_008.8
 """IUGG mean Earth radius."""
 
-_AIM_ERROR_RAD: Final = math.radians(1.0)
-"""Assumed error in the camera's mounting angles."""
-
 
 @dataclass(frozen=True, slots=True)
 class GroundPoint:
@@ -21,22 +18,23 @@ class GroundPoint:
 
     distance: float
     bearing: float
+    """Clockwise from the direction the camera faces, -180 to 180."""
     error: float
-    """Estimated position error in metres, from the camera's aim alone."""
+    """Estimated one-sigma position error in metres, from the camera's aim alone."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Camera:
     """Pinhole camera with square pixels and no lens distortion, above flat level ground."""
 
-    heading_deg: float
-    """Direction of view, clockwise from true north."""
     pitch_deg: float
     """Tilt below the horizon."""
     height_m: float
     hfov_deg: float
     """Horizontal field of view."""
     max_range_m: float
+    aim_error_deg: float
+    """One-sigma uncertainty of the viewing direction, including bumps and slopes."""
 
     def locate(self, u: float, v: float, width: int, height: int) -> GroundPoint | None:
         """Project pixel ``(u, v)`` of a ``width`` x ``height`` image onto the ground.
@@ -60,11 +58,12 @@ class Camera:
 
         # Tilting the camera by a small angle moves the point by (h^2 + d^2) / h times the angle.
         # Turning it sideways moves the point by d times the angle.
-        along = (self.height_m**2 + distance**2) / self.height_m * _AIM_ERROR_RAD
+        aim_error = math.radians(self.aim_error_deg)
+        along = (self.height_m**2 + distance**2) / self.height_m * aim_error
         return GroundPoint(
             distance=distance,
-            bearing=(self.heading_deg + math.degrees(math.atan2(x, forward))) % 360.0,
-            error=math.hypot(along, distance * _AIM_ERROR_RAD),
+            bearing=math.degrees(math.atan2(x, forward)),
+            error=math.hypot(along, distance * aim_error),
         )
 
 

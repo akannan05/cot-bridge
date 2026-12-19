@@ -49,37 +49,43 @@ class BridgeConfig(_Section):
 class GpsConfig(_Section):
     """Simulated GPS receiver."""
 
-    gpx_path: Path = Path("data/ucla_walk.gpx")
-    rate_hz: float = Field(1.0, ge=1.0, le=10.0)
-    geoid_separation_m: float = Field(-35.0, ge=-110.0, le=90.0)
-    """Ellipsoid-to-sea-level offset. About -35 m in Los Angeles."""
+    gpx_path: Path = Path("data/sf_drive.gpx")
+    rate_hz: float = Field(5.0, ge=1.0, le=10.0)
+    geoid_separation_m: float = Field(-32.5, ge=-110.0, le=90.0)
+    """Ellipsoid-to-sea-level offset. About -32.5 m in San Francisco."""
 
 
 class CameraConfig(_Section):
     """How the camera is mounted, at the bridge's position.
 
-    The pitch, height and field of view were estimated from the sample video: they give the people
-    in it a height of 1.75 m. The heading is arbitrary, as that video was not filmed at UCLA.
+    The defaults describe the sample video. The README explains where they come from.
     """
 
-    heading_deg: float = Field(180.0, ge=0.0, lt=360.0)
-    pitch_deg: float = Field(31.0, ge=0.0, le=90.0)
-    height_m: float = Field(10.0, gt=0.0, le=1000.0)
-    hfov_deg: float = Field(40.0, ge=5.0, le=160.0)
-    max_range_m: float = Field(100.0, gt=0.0)
+    yaw_deg: float = Field(-0.8, ge=-180.0, le=180.0)
+    """Direction relative to the direction of travel. Positive is to the right."""
+    pitch_deg: float = Field(3.8, ge=0.0, le=90.0)
+    """Below the horizon."""
+    height_m: float = Field(1.45, gt=0.0, le=1000.0)
+    hfov_deg: float = Field(65.2, ge=5.0, le=160.0)
+    max_range_m: float = Field(40.0, gt=0.0)
+    aim_error_deg: float = Field(0.8, ge=0.0, le=45.0)
+    """One-sigma uncertainty of the viewing direction. Sets the reported accuracy."""
 
 
 class DetectionConfig(_Section):
     """Object detector and tracker."""
 
     enabled: bool = True
-    source: str = Field("data/sample.mp4", min_length=1)
-    """A video file, or a webcam index such as ``"0"``."""
+    source: str = Field("data/sf_drive.hevc", min_length=1)
+    """A video file, or a webcam index such as ``"0"``. A file should have been recorded together
+    with ``gps.gpx_path``: the two start, and start over, at the same moment."""
+    fps: float | None = Field(20.0, gt=0.0, le=240.0)
+    """Overrides the frame rate stated by the video. The sample is a raw stream without one."""
     model_path: Path = Path("models/yolo11n.onnx")
     labels: tuple[str, ...] = ("person", "bicycle", "car", "motorcycle", "bus", "truck")
     confidence: float = Field(0.4, gt=0.0, le=1.0)
     nms_iou: float = Field(0.45, gt=0.0, le=1.0)
-    threads: int = Field(2, ge=1, le=64)
+    threads: int = Field(4, ge=1, le=64)
     min_hits: int = Field(3, ge=1)
     """Sightings needed before an object is reported."""
     track_iou: float = Field(0.3, gt=0.0, le=1.0)

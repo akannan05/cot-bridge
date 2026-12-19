@@ -5,7 +5,6 @@ import logging
 import secrets
 import signal
 from contextlib import aclosing
-from dataclasses import dataclass
 
 from cotbridge.config import Config
 from cotbridge.detections import DetectionStage
@@ -15,7 +14,7 @@ from cotbridge.inputs.gps_sim import Route, replay
 from cotbridge.inputs.nmea import FixAssembler, NmeaError
 from cotbridge.metrics import Metrics
 from cotbridge.normalizer import track_from_fix
-from cotbridge.track import Track
+from cotbridge.position import OwnPosition
 from cotbridge.tracker import IouTracker
 from cotbridge.transport import Publisher, UdpSender
 from cotbridge.web.feed import Feed
@@ -23,12 +22,7 @@ from cotbridge.web.server import WebServer, create_app
 
 log = logging.getLogger(__name__)
 
-
-@dataclass(slots=True)
-class _Own:
-    """The bridge's latest position, shared from the GPS stage to the detection stage."""
-
-    track: Track | None = None
+_MAX_EXTRAPOLATION_S = 2.0  # Covers one missed fix at the slowest GPS rate, 1 Hz.
 
 
 async def run(config: Config) -> None:
@@ -36,7 +30,7 @@ async def run(config: Config) -> None:
     route = Route.from_gpx(config.gps.gpx_path)
     detector = _load_detector(config) if config.detection.enabled else None
     metrics = Metrics(has_detector=detector is not None)
-    own = _Own()
+    own = OwnPosition(max_age=_MAX_EXTRAPOLATION_S)
     feed = Feed()
     transport = config.transport
     with await UdpSender.open(
@@ -68,12 +62,18 @@ async def run(config: Config) -> None:
                 "gps_rate_hz": config.gps.rate_hz,
             },
         )
+        # GPS and video replay from the same instant, so that they match.
+        start = asyncio.get_running_loop().time()
         try:
             async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(_gps_stage(config, route, publisher, metrics, own))
+                tasks.create_task(_gps_stage(config, route, start, publisher, metrics, own))
                 tasks.create_task(publisher.heartbeat(config.bridge.heartbeat_seconds))
                 if detector is not None:
-                    tasks.create_task(_detection_stage(config, detector, publisher, metrics, own))
+                    tasks.create_task(
+                        _detection_stage(
+                            config, detector, start, route.duration, publisher, metrics, own
+                        )
+                    )
                 if web is not None:
                     tasks.create_task(web.serve())
         finally:
@@ -94,11 +94,19 @@ async def run_until_signalled(config: Config) -> None:
 
 
 async def _gps_stage(
-    config: Config, route: Route, publisher: Publisher, metrics: Metrics, own: _Own
+    config: Config,
+    route: Route,
+    start: float,
+    publisher: Publisher,
+    metrics: Metrics,
+    own: OwnPosition,
 ) -> None:
     assembler = FixAssembler()
     sentences = replay(
-        route, rate_hz=config.gps.rate_hz, geoid_separation=config.gps.geoid_separation_m
+        route,
+        start=start,
+        rate_hz=config.gps.rate_hz,
+        geoid_separation=config.gps.geoid_separation_m,
     )
     async for sentence in sentences:
         try:
@@ -109,8 +117,9 @@ async def _gps_stage(
             continue
         if fix is not None:
             metrics.fix_received()
-            own.track = track_from_fix(fix, uid=config.bridge.uid, callsign=config.bridge.callsign)
-            publisher.publish_self(own.track)
+            track = track_from_fix(fix, uid=config.bridge.uid, callsign=config.bridge.callsign)
+            own.update(track)
+            publisher.publish_self(track)
 
 
 def _load_detector(config: Config) -> Detector:
@@ -127,7 +136,13 @@ def _load_detector(config: Config) -> Detector:
 
 
 async def _detection_stage(
-    config: Config, detector: Detector, publisher: Publisher, metrics: Metrics, own: _Own
+    config: Config,
+    detector: Detector,
+    start: float,
+    period: float,
+    publisher: Publisher,
+    metrics: Metrics,
+    own: OwnPosition,
 ) -> None:
     settings = config.detection
     stage = DetectionStage(
@@ -136,20 +151,20 @@ async def _detection_stage(
             min_hits=settings.min_hits,
             lost_after=settings.lost_after_seconds,
         ),
-        Camera(**config.camera.model_dump()),
+        Camera(**config.camera.model_dump(exclude={"yaw_deg"})),
         publisher,
+        yaw=config.camera.yaw_deg,
+        lost_after=settings.lost_after_seconds,
         # Object numbers restart at 1 with the bridge. The random part stops a viewer from
         # confusing new objects with ones it still remembers from the previous run.
         uid_prefix=f"{config.bridge.uid}.{secrets.token_hex(2)}",
     )
     try:
-        with Video(settings.source) as video:
-            async with aclosing(detect_frames(video, detector)) as frames:
+        with Video(settings.source, settings.fps) as video:
+            results = detect_frames(video, detector, start=start, period=period)
+            async with aclosing(results) as frames:
                 async for frame in frames:
                     metrics.frame_processed()
-                    age = metrics.fix_age
-                    # An old position would put every object in the wrong place.
-                    fresh = age is not None and age < config.bridge.heartbeat_seconds
-                    stage.process(frame, own.track if fresh else None)
+                    stage.process(frame, own.at(frame.timestamp))
     finally:
-        stage.close()
+        stage.reset()  # So that no marker outlives the bridge.

@@ -9,27 +9,30 @@ bridge:
   max_rate_hz: 10           # skip updates that arrive faster than this
 
 gps:
-  gpx_path: data/ucla_walk.gpx
-  rate_hz: 1                # 1 to 10
-  geoid_separation_m: -35   # converts sea-level altitude to CoT's ellipsoid height
+  gpx_path: data/sf_drive.gpx
+  rate_hz: 5                # 1 to 10
+  geoid_separation_m: -32.5 # converts sea-level altitude to CoT's ellipsoid height
 
-# The camera sits at the bridge's position. Pitch, height and field of view were estimated from the
-# sample video. The heading is arbitrary, as that video was not filmed at UCLA.
+# How the camera is mounted, at the bridge's position. These values describe the sample video.
 camera:
-  heading_deg: 180          # clockwise from true north
-  pitch_deg: 31             # below the horizon
-  height_m: 10
-  hfov_deg: 40              # horizontal field of view
-  max_range_m: 100          # ignore anything farther away
+  yaw_deg: -0.8             # relative to the direction of travel; positive is to the right
+  pitch_deg: 3.8            # below the horizon
+  height_m: 1.45
+  hfov_deg: 65.2            # horizontal field of view
+  max_range_m: 40           # ignore anything farther away; positions get too vague
+  aim_error_deg: 0.8        # uncertainty of the angles above, with bumps and slopes; sets the reported accuracy
 
 detection:
   enabled: true
-  source: data/sample.mp4   # a video file, or a webcam index such as 0
+  # A video file, or a webcam index such as 0. A file should have been recorded together with
+  # gps.gpx_path: the two start, and start over, at the same moment.
+  source: data/sf_drive.hevc
+  fps: 20                   # null: use the rate stated in the file (this one has none)
   model_path: models/yolo11n.onnx
   labels: [person, bicycle, car, motorcycle, bus, truck]
   confidence: 0.4
   nms_iou: 0.45             # overlap above which two boxes are the same object
-  threads: 2                # CPU threads for inference
+  threads: 4                # CPU threads for inference
   min_hits: 3               # sightings needed before an object is reported
   track_iou: 0.3            # overlap needed to follow an object between frames
   lost_after_seconds: 1     # then the marker is deleted

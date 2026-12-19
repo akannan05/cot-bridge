@@ -13,5 +13,6 @@ To export it yourself, or to use another YOLO11 or YOLOv8 detection model:
 uvx --from ultralytics yolo export model=yolo11n.pt format=onnx dynamic=True simplify=True
 ```
 
-`dynamic=True` matters: the bridge sends 640x384 input for 16:9 video, not a full square. Point
+`dynamic=True` matters: the bridge sends input in the shape of the video (640x480 for the sample), not a
+full square. Point
 `detection.model_path` at the result. The class names are read from the file.

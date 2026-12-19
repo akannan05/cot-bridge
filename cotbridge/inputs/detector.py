@@ -54,6 +54,8 @@ class FrameResult:
     width: int
     height: int
     detections: list[Detection]
+    scene_changed: bool = False
+    """The video jumped, so nothing from earlier frames is still relevant."""
 
 
 def label_group(label: str) -> str:
@@ -139,7 +141,7 @@ def letterbox(image: Image) -> tuple[Floats, float, int, int]:
     """
     rows, columns = image.shape[:2]
     scale = _INPUT_SIZE / max(rows, columns)
-    new_rows, new_columns = max(1, round(rows * scale)), max(1, round(columns * scale))
+    new_rows, new_columns = max(1, int(rows * scale)), max(1, int(columns * scale))
     resized = cv2.resize(image, (new_columns, new_rows), interpolation=cv2.INTER_LINEAR)
 
     full_rows = math.ceil(new_rows / _STRIDE) * _STRIDE
@@ -175,21 +177,20 @@ def non_max_suppression(
 
 
 class Video:
-    """Frames from a file, replayed in a loop at its own speed, or from a webcam."""
+    """Frames from a file or a webcam."""
 
-    def __init__(self, source: str) -> None:
-        """Open a file path, or a webcam given by its index (``"0"``)."""
+    def __init__(self, source: str, fps: float | None = None) -> None:
+        """Open a file path, or a webcam given by its index (``"0"``).
+
+        ``fps`` overrides the frame rate stated by the file. Raw streams do not have one.
+        """
         self.is_live = source.isdecimal()
         if not self.is_live and not Path(source).is_file():
             raise FileNotFoundError(f"video not found: {source}")
         self._source = source
-        self._capture = cv2.VideoCapture(int(source) if self.is_live else source)
-        if not self._capture.isOpened():
-            raise ValueError(f"cannot open video source {source!r}")
-        if self.is_live:
-            self._capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # Prefer fresh frames to old ones.
-        fps = self._capture.get(cv2.CAP_PROP_FPS)
-        self.fps: float = fps if 0 < fps < 1000 else 30.0
+        self._capture = self._open()
+        stated = self._capture.get(cv2.CAP_PROP_FPS)
+        self.fps: float = fps or (stated if 0 < stated < 1000 else 30.0)
 
     def read(self, skip: int = 0) -> tuple[Image, datetime]:
         """Return the next frame and its capture time, after skipping ``skip`` frames."""
@@ -198,7 +199,7 @@ class Video:
             self._capture.grab()
         ok, image = self._capture.read()
         if not ok and not self.is_live:  # End of file: start again.
-            self._capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            self.rewind()
             ok, image = self._capture.read()
         if not ok:
             raise RuntimeError(f"video source {self._source!r} stopped delivering frames")
@@ -206,8 +207,21 @@ class Video:
         # that decoding counts towards latency.
         return np.asarray(image, dtype=np.uint8), datetime.now(UTC) if self.is_live else requested
 
+    def rewind(self) -> None:
+        # Reopening works for every format. Raw streams cannot seek.
+        self._capture.release()
+        self._capture = self._open()
+
     def close(self) -> None:
         self._capture.release()
+
+    def _open(self) -> cv2.VideoCapture:
+        capture = cv2.VideoCapture(int(self._source) if self.is_live else self._source)
+        if not capture.isOpened():
+            raise ValueError(f"cannot open video source {self._source!r}")
+        if self.is_live:
+            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # Prefer fresh frames to old ones.
+        return capture
 
     def __enter__(self) -> Self:
         return self
@@ -216,27 +230,66 @@ class Video:
         self.close()
 
 
-async def detect_frames(video: Video, detector: Detector) -> AsyncGenerator[FrameResult, None]:
-    """Yield results forever. Decoding and inference run in a worker thread.
+class Schedule:
+    """Decides which frame of a file to show when, so that it stays in step with the GPS track.
 
-    A file plays in real time. If inference cannot keep up, frames are skipped, as they would be
-    with a camera, so that results never lag further and further behind.
+    Both start at the same moment and start over together every ``period`` seconds. A video that is
+    shorter than the period repeats by itself in the meantime.
     """
 
-    def process(skip: int) -> FrameResult:
+    def __init__(self, *, start: float, period: float, fps: float) -> None:
+        self._start = start
+        self._period = period
+        self._fps = fps
+        self._per_cycle = max(1, math.ceil(period * fps - 1e-6))
+        self._next = (0, 0)
+
+    def due(self) -> float:
+        """When the next frame should be shown."""
+        cycle, index = self._next
+        return self._start + cycle * self._period + index / self._fps
+
+    def advance(self, now: float) -> tuple[bool, int]:
+        """Choose the frame to show at ``now``, and move on to the one after it.
+
+        Returns whether to rewind first, and how many frames to skip.
+        """
+        cycle, index = self._next
+        now_cycle, phase = divmod(max(0.0, now - self._start), self._period)
+        # The small addition absorbs rounding when waking up exactly on time.
+        now_index = min(self._per_cycle - 1, int(phase * self._fps + 1e-6))
+        target = max((cycle, index), (int(now_cycle), now_index))
+        rewind = target[0] != cycle or (index == 0 and cycle > 0)
+        skip = target[1] - (0 if rewind else index)
+        following = target[1] + 1
+        self._next = (target[0], following) if following < self._per_cycle else (target[0] + 1, 0)
+        return rewind, skip
+
+
+async def detect_frames(
+    video: Video, detector: Detector, *, start: float, period: float
+) -> AsyncGenerator[FrameResult, None]:
+    """Yield results forever. Decoding and inference run in a worker thread.
+
+    A file plays in real time from ``start``, on the event loop's clock, and begins again every
+    ``period`` seconds. If inference cannot keep up, frames are skipped, as they would be with a
+    camera, so that results never lag further and further behind.
+    """
+
+    def process(rewind: bool, skip: int) -> FrameResult:
+        if rewind:
+            video.rewind()
         image, timestamp = video.read(skip)
         rows, columns = image.shape[:2]
-        return FrameResult(timestamp, columns, rows, detector.detect(image))
+        return FrameResult(timestamp, columns, rows, detector.detect(image), rewind)
 
     loop = asyncio.get_running_loop()
-    start = loop.time()
-    index = 0  # of the next frame in the file
+    schedule = Schedule(start=start, period=period, fps=video.fps)
     # Leaving this block waits for the running frame, so the video is never closed under it.
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="detector") as pool:
         while True:
-            skip = 0
+            rewind, skip = False, 0
             if not video.is_live:
-                await asyncio.sleep(max(0.0, start + index / video.fps - loop.time()))
-                skip = max(0, int((loop.time() - start) * video.fps) - index)
-                index += skip + 1
-            yield await loop.run_in_executor(pool, process, skip)
+                await asyncio.sleep(max(0.0, schedule.due() - loop.time()))
+                rewind, skip = schedule.advance(loop.time())
+            yield await loop.run_in_executor(pool, process, rewind, skip)

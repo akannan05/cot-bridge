@@ -16,3 +16,4 @@ dist/
 *.onnx
 *.pt
 *.mp4
+*.hevc

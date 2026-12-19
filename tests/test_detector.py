@@ -10,6 +10,7 @@ from cotbridge.inputs.detector import (
     Detection,
     Detector,
     Image,
+    Schedule,
     Video,
     detect_frames,
     letterbox,
@@ -18,7 +19,7 @@ from cotbridge.inputs.detector import (
 
 ROOT = Path(__file__).parent.parent
 MODEL = ROOT / "models" / "yolo11n.onnx"
-VIDEO = ROOT / "data" / "sample.mp4"
+VIDEO = ROOT / "data" / "sf_drive.hevc"
 needs_assets = pytest.mark.skipif(
     not (MODEL.exists() and VIDEO.exists()), reason="run `make assets` first"
 )
@@ -77,14 +78,16 @@ def test_unknown_label_is_rejected() -> None:
 
 
 @needs_assets
-def test_finds_the_person_in_the_sample_video() -> None:
+def test_finds_the_car_in_the_sample_video() -> None:
     with Video(str(VIDEO)) as video:
-        image, _ = video.read(skip=30)
-    (person,) = make_detector().detect(image)
-    assert person.label == "person"
-    # Checked by eye against the frame: feet at about (543, 387).
-    assert (person.box.left + person.box.right) / 2 == pytest.approx(560, abs=15)
-    assert person.box.bottom == pytest.approx(390, abs=10)
+        image, _ = video.read(skip=405)
+    cars = [d for d in make_detector(0.6).detect(image) if d.box.right - d.box.left > 200]
+    (car,) = cars
+    assert car.label == "car"
+    # Checked by eye against the frame: the silver car in the right-hand lane.
+    assert car.box.left == pytest.approx(800, abs=20)
+    assert car.box.right == pytest.approx(1075, abs=20)
+    assert car.box.bottom == pytest.approx(515, abs=20)
 
 
 @needs_assets
@@ -93,15 +96,58 @@ def test_empty_frame_has_no_detections() -> None:
 
 
 @needs_assets
-def test_video_loops() -> None:
-    with Video(str(VIDEO)) as video:
+def test_video_loops_and_rewinds() -> None:
+    with Video(str(VIDEO), fps=20) as video:
+        assert video.fps == 20
         first, _ = video.read()
-        again, _ = video.read(skip=700)  # past the end
-        assert np.array_equal(first, again)
+        wrapped, _ = video.read(skip=1300)  # past the end
+        assert np.array_equal(first, wrapped)
+        video.read(skip=3)
+        video.rewind()
+        assert np.array_equal(first, video.read()[0])
+
+
+def play(schedule: Schedule, wake_times: list[float]) -> list[int]:
+    """Return which frame of the file is shown at each wake-up."""
+    shown, position = [], 0
+    for now in wake_times:
+        rewind, skip = schedule.advance(now)
+        position = skip if rewind else position + skip
+        shown.append(position)
+        position += 1
+    return shown
+
+
+def test_schedule_plays_in_real_time_and_restarts_with_the_route() -> None:
+    schedule = Schedule(start=100.0, period=0.5, fps=10)
+    shown = []
+    for _ in range(12):
+        due = schedule.due()
+        shown.append((round(due, 3), *play(schedule, [due])))
+    # play() starts each call at position 0, so here it shows the number of frames skipped.
+    assert [time for time, _ in shown] == [round(100 + i / 10, 3) for i in range(12)]
+    assert all(skipped == 0 for _, skipped in shown)
+
+
+@pytest.mark.parametrize(
+    ("wake_times", "expected"),
+    [
+        ([0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], [0, 1, 2, 3, 4, 0, 1]),
+        ([0.0, 0.35, 0.4], [0, 3, 4]),
+        ([0.0, 0.1, 0.72, 0.8], [0, 1, 2, 3]),  # slept through the restart
+        ([0.0, 2.31], [0, 3]),  # slept through several
+        ([0.25, 0.3], [2, 3]),  # started late
+    ],
+    ids=["on-time", "late", "across-restart", "several-restarts", "late-start"],
+)
+def test_schedule_shows_the_frame_that_matches_the_clock(
+    wake_times: list[float], expected: list[int]
+) -> None:
+    assert play(Schedule(start=0.0, period=0.5, fps=10), wake_times) == expected
 
 
 class SlowDetector(Detector):
-    """Takes 0.3 s per frame. The video has 12 frames per second."""
+    """Takes 0.3 s per frame. The video has 20 frames per second."""
 
     def __init__(self) -> None:
         pass
@@ -113,20 +159,25 @@ class SlowDetector(Detector):
 
 @needs_assets
 def test_slow_detector_skips_frames_instead_of_falling_behind() -> None:
-    skips = []
+    async def main() -> tuple[float, int]:
+        position = 0
+        loop = asyncio.get_running_loop()
 
-    class SpyVideo(Video):
-        def read(self, skip: int = 0):  # type: ignore[no-untyped-def]  # noqa: ANN202
-            skips.append(skip)
-            return super().read(skip)
+        class SpyVideo(Video):
+            def read(self, skip: int = 0):  # type: ignore[no-untyped-def]  # noqa: ANN202
+                nonlocal position
+                position += skip + 1
+                return super().read(skip)
 
-    async def main() -> None:
-        with SpyVideo(str(VIDEO)) as video:
-            async with aclosing(detect_frames(video, SlowDetector())) as frames:
+        with SpyVideo(str(VIDEO), fps=20) as video:
+            start = loop.time()
+            results = detect_frames(video, SlowDetector(), start=start, period=59.95)
+            async with aclosing(results) as frames:
                 for _ in range(5):
+                    started = loop.time() - start
                     await anext(frames)
+        return started, position - 1
 
-    asyncio.run(main())
-    # Each result takes 0.3 s, or 3.6 frames: of every 3 to 4 frames, all but one are skipped.
-    assert skips[0] == 0
-    assert all(2 <= skip <= 4 for skip in skips[1:])
+    started, frame_shown = asyncio.run(main())
+    assert started > 1.2
+    assert frame_shown / 20 == pytest.approx(started, abs=0.1)

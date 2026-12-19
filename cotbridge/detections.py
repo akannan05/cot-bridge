@@ -1,57 +1,99 @@
 """Turns per-frame detections into published markers: track, locate, publish, delete."""
 
 from cotbridge.geo import Camera
-from cotbridge.inputs.detector import FrameResult
+from cotbridge.inputs.detector import Box, FrameResult
 from cotbridge.normalizer import track_from_detection
+from cotbridge.position import Pose
 from cotbridge.track import Track
-from cotbridge.tracker import IouTracker
+from cotbridge.tracker import IouTracker, TrackedObject
 from cotbridge.transport import Publisher
 
 
 class DetectionStage:
     def __init__(
-        self, tracker: IouTracker, camera: Camera, publisher: Publisher, *, uid_prefix: str
+        self,
+        tracker: IouTracker,
+        camera: Camera,
+        publisher: Publisher,
+        *,
+        yaw: float,
+        lost_after: float,
+        uid_prefix: str,
     ) -> None:
+        """``yaw`` is the camera's direction relative to the direction of travel.
+
+        A marker is deleted after ``lost_after`` seconds without a new position.
+        """
         self._tracker = tracker
         self._camera = camera
         self._publisher = publisher
+        self._yaw = yaw
+        self._lost_after = lost_after
         self._uid_prefix = uid_prefix
         self._published: dict[int, Track] = {}
 
-    def process(self, frame: FrameResult, own: Track | None) -> None:
+    def process(self, frame: FrameResult, own: Pose | None) -> None:
         """Handle one frame.
 
-        ``own`` is the bridge's position, or ``None`` if it is not currently known. Objects cannot
-        be placed on the map without it, but they are still tracked.
+        ``own`` is where the bridge was when the frame was taken, or ``None`` if that is not known.
+        Objects cannot be placed on the map without it, but they are still tracked.
         """
-        changes = self._tracker.update(frame.detections, frame.timestamp.timestamp())
+        if frame.scene_changed:
+            self.reset()
+        now = frame.timestamp.timestamp()
+        changes = self._tracker.update(frame.detections, now)
         for lost in changes.lost:
-            track = self._published.pop(lost.id, None)
-            if track is not None:
-                self._publisher.delete(track)
-        if own is None:
-            return
+            self._remove(lost.id)
         for seen in changes.seen:
-            box = seen.detection.box
-            # The bottom centre of the box is where the object touches the ground.
-            ground = self._camera.locate(
-                (box.left + box.right) / 2, box.bottom, frame.width, frame.height
-            )
-            if ground is None:
-                continue
-            track = track_from_detection(
-                own,
-                ground,
-                uid=f"{self._uid_prefix}.{seen.id}",
-                callsign=f"{seen.label}-{seen.id}",
-                remarks=f"{seen.label} {seen.detection.confidence:.2f}",
-                timestamp=frame.timestamp,
-            )
-            self._published[seen.id] = track
-            self._publisher.publish_detection(track)
+            track = self._place(seen, frame, own) if own is not None else None
+            if track is not None:
+                self._published[seen.id] = track
+                self._publisher.publish_detection(track)
+        # An object can still be in view but out of range, or half out of the picture. Its marker
+        # would then stay behind at the last known place.
+        for id_, track in list(self._published.items()):
+            if now - track.timestamp.timestamp() >= self._lost_after:
+                self._remove(id_)
 
-    def close(self) -> None:
-        """Remove every marker, so that none outlives the bridge."""
-        for track in self._published.values():
+    def reset(self) -> None:
+        """Forget every object and remove its marker."""
+        self._tracker.clear()
+        for id_ in list(self._published):
+            self._remove(id_)
+
+    def _remove(self, id_: int) -> None:
+        track = self._published.pop(id_, None)
+        if track is not None:
             self._publisher.delete(track)
-        self._published.clear()
+
+    def _place(self, seen: TrackedObject, frame: FrameResult, own: Pose) -> Track | None:
+        """Work out where an object is, or return ``None`` if that is not possible."""
+        box = seen.detection.box
+        if _cut_off(box, frame):
+            return None
+        # The bottom centre of the box is where the object touches the ground.
+        ground = self._camera.locate(
+            (box.left + box.right) / 2, box.bottom, frame.width, frame.height
+        )
+        if ground is None:
+            return None
+        return track_from_detection(
+            own.track,
+            ground,
+            camera_heading=own.heading + self._yaw,
+            uid=f"{self._uid_prefix}.{seen.id}",
+            callsign=f"{seen.label}-{seen.id}",
+            remarks=f"{seen.label} {seen.detection.confidence:.2f}",
+            timestamp=frame.timestamp,
+        )
+
+
+def _cut_off(box: Box, frame: FrameResult) -> bool:
+    """Whether the box touches the side or bottom of the image.
+
+    The rest of the object is then out of view, and with it the true bottom centre.
+    """
+    margin = 2.0
+    return (
+        box.left < margin or box.right > frame.width - margin or box.bottom > frame.height - margin
+    )

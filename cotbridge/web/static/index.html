@@ -138,9 +138,10 @@ const statusLine = document.getElementById("status");
 const list = document.getElementById("tracks");
 const follow = document.getElementById("follow");
 
-const map = L.map("map", { zoomControl: true }).setView([34.0723, -118.4422], 19);
+const map = L.map("map", { zoomControl: true }).setView([37.721, -122.4723], 18);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
+  keepBuffer: 6, // The view moves with the vehicle, so keep more of the surroundings loaded.
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 map.on("dragstart", () => { follow.checked = false; });
@@ -186,8 +187,9 @@ function create(track) {
   const friend = isFriend(track.type);
   item.style.setProperty("--color", friend ? "var(--friend)" : "var(--unknown)");
   const label = element("span", "");
-  const marker = L.marker([track.lat, track.lon], { icon: icon(track) })
-    .bindTooltip(label, { permanent: true, direction: "right", offset: [12, 0] })
+  const marker = L.marker([track.lat, track.lon], { icon: icon(track), zIndexOffset: friend ? 1000 : 0 })
+    // Detections crowd together, so their names appear on hover. The list always shows them.
+    .bindTooltip(label, { permanent: friend, direction: "right", offset: [12, 0] })
     .addTo(map);
   const trail = friend ? L.polyline([], { color: "#1f7fd1", weight: 3, opacity: .6 }).addTo(map) : null;
   return { item, name, info, label, marker, trail };
@@ -202,6 +204,9 @@ function update(track) {
   entry.info.textContent = describe(track);
   entry.marker.setLatLng(position).setIcon(icon(track));
   if (entry.trail) {
+    // The simulated route jumps back to its start. Do not draw a line across the map for that.
+    const last = entry.trail.getLatLngs().at(-1);
+    if (last && map.distance(last, position) > 200) entry.trail.setLatLngs([]);
     entry.trail.addLatLng(position);
     const points = entry.trail.getLatLngs();
     if (points.length > TRAIL_POINTS) entry.trail.setLatLngs(points.slice(-TRAIL_POINTS));

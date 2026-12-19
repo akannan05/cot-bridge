@@ -12,7 +12,7 @@ from cotbridge.app import run
 from cotbridge.config import Config
 from cotbridge.transport import UdpSender
 
-GPX = Path(__file__).parent.parent / "data" / "ucla_walk.gpx"
+GPX = Path(__file__).parent.parent / "data" / "sf_drive.gpx"
 LOOPBACK = "127.0.0.1"
 
 

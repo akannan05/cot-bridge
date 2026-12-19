@@ -59,7 +59,7 @@ def test_destination_inverts_distance_and_bearing(bearing: float) -> None:
 
 # 10 m up, tilted 45 degrees, 90 degree field of view. In a 200 px wide image the focal length is
 # 100 px, so being 100 px off centre means a ray 45 degrees off axis.
-CAMERA = Camera(heading_deg=0, pitch_deg=45, height_m=10, hfov_deg=90, max_range_m=1000)
+CAMERA = Camera(pitch_deg=45, height_m=10, hfov_deg=90, max_range_m=1000, aim_error_deg=1)
 
 
 @pytest.mark.parametrize(
@@ -69,7 +69,7 @@ CAMERA = Camera(heading_deg=0, pitch_deg=45, height_m=10, hfov_deg=90, max_range
         (100, 100, 10.0, 0.0),
         # 45 degrees to the side: 10 m forward and 10 * sqrt(2) m sideways (the slant range).
         (200, 100, 17.3205, 54.7356),
-        (0, 100, 17.3205, 305.2644),
+        (0, 100, 17.3205, -54.7356),
         # 100 px lower: tilt 45 + 45 = 90 degrees, straight down.
         (100, 200, 0.0, None),
         # 50 px lower: tilt 45 + atan(0.5) = 71.565 degrees, and 10 / tan(71.565) = 3.3333.
@@ -85,12 +85,6 @@ def test_pixel_to_ground_by_hand(
     assert ground.distance == pytest.approx(distance, abs=1e-3)
     if bearing is not None:
         assert ground.bearing == pytest.approx(bearing, abs=1e-3)
-
-
-def test_heading_rotates_the_bearing() -> None:
-    ground = replace(CAMERA, heading_deg=350).locate(200, 100, 200, 200)
-    assert ground is not None
-    assert ground.bearing == pytest.approx(350 + 54.7356 - 360, abs=1e-3)
 
 
 @pytest.mark.parametrize("v", [0, -50], ids=["horizon", "sky"])

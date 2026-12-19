@@ -1,8 +1,9 @@
 # CoT Edge Bridge
 
 An edge gateway that turns GPS positions and camera detections into Cursor on Target (CoT) events
-and streams them over UDP to TAK clients such as ATAK and WinTAK. It needs no hardware: the GPS
-receiver is simulated by replaying a walk around the UCLA campus, and the camera by a video file.
+and streams them over UDP to TAK clients such as ATAK and WinTAK. It needs no hardware: it
+replays a real one-minute drive through San Francisco, with GPS and dashcam video that were recorded
+together.
 
 > Work in progress. Docker images and link emulation are still to come.
 
@@ -15,9 +16,9 @@ make install
 make run
 ```
 
-The first run downloads the detection model and a sample video (17 MB).
+The first run downloads the detection model and the sample video (48 MB).
 
-Open <http://127.0.0.1:8080/> to watch the marker walk the route. The button on
+Open <http://127.0.0.1:8080/> to follow the vehicle and the cars around it. The button on
 the left edge slides the metrics drawer in and out. Background tiles come from
 OpenStreetMap and need internet access; everything else works offline.
 
@@ -34,7 +35,7 @@ sudo tcpdump -i lo -n -A udp port 6969
 be overridden with an environment variable named `COTBRIDGE_<SECTION>__<FIELD>`:
 
 ```
-COTBRIDGE_GPS__RATE_HZ=5 make run
+COTBRIDGE_GPS__RATE_HZ=10 make run
 ```
 
 ## Detection
@@ -44,18 +45,34 @@ onto the ground and sent as unknown-ground (`a-u-G`) markers. When one leaves th
 deleted.
 
 To use a webcam, set `detection.source` to its index, and describe how it is mounted under `camera`:
-heading, pitch, height and field of view. Positions are only as good as those numbers.
+direction, pitch, height and field of view. Positions are only as good as those numbers. To replay
+your own recording, set `detection.source` and `gps.gpx_path` to a video and a GPX track that start at
+the same moment. The GPX needs a time and an elevation for every point.
 
-Known limits:
+### How accurate are the positions?
 
-- The ground is assumed to be flat and level with the bridge. Hills and upper floors give wrong
-  positions, and so do objects whose feet are out of frame.
-- The sample video was not filmed at UCLA. Detections in it are placed around the simulated walker, so
-  they show the mechanism rather than real events there. Its camera geometry is an estimate.
-- The small model struggles with steep views. In the sample it takes a car seen from above for a
-  cell phone for a few seconds, so that car is picked up late.
+Each marker carries an estimated error (`ce`), which grows quickly with distance: about 6 m at 20 m,
+and 13 m at 35 m, including 5 m for GPS. It assumes that the viewing direction is known to within
+0.8°.
+
+The camera settings for the sample drive come from the recording itself:
+
+- Field of view: from the published focal length.
+- Pitch and yaw: from the recorded camera orientation, compared with the direction of travel.
+- Height: 1.45 m, the value that best keeps parked cars in place on the map while driving past. This
+  is an estimate. Individual cars gave values from about 1.1 m to 1.8 m.
+
+The 0.8° comes from comparing camera distances with the vehicle's radar for moving cars, which is a
+small sample of 125 sightings. Slopes and suspension movement account for much of it.
+
+### Known limits
+
+- The ground is assumed to be flat and level with the bridge. Positions are wrong on hills.
+- Objects beyond 40 m are ignored, because a dashcam is too low to judge longer distances.
+- Objects are not placed while they are cut off by the edge of the image.
 - Objects are followed by box overlap alone. One that is hidden for over a second comes back as a new
-  object.
+  object, so a row of parked cars produces many short-lived markers.
+- The drive repeats every minute, so the vehicle jumps back to the start.
 
 ## Endpoints
 
@@ -130,13 +147,10 @@ make test
 
 ## Credits
 
-- The route in `data/ucla_walk.gpx` is generated, not recorded. Paths are
-  © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the
-  [ODbL](https://opendatacommons.org/licenses/odbl/). Elevations are from the USGS National
-  Elevation Dataset.
-- The sample video is `person-bicycle-car-detection.mp4` from Intel's
-  [sample-videos](https://github.com/intel-iot-devkit/sample-videos), under
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is downloaded, not included.
+- The drive is from [comma2k19](https://github.com/commaai/comma2k19), Copyright (c) 2018 comma.ai,
+  under the [MIT License](https://github.com/commaai/comma2k19/blob/master/LICENSE). The video is
+  downloaded, not included. `data/sf_drive.gpx` was derived from it by `scripts/make_drive_gpx.py`.
+- Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 - The detection model is [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO11n, under
   **AGPL-3.0**. It is also downloaded, not included. See [models/README.md](models/README.md).
 - The map uses [Leaflet](https://leafletjs.com/) 1.9.4, bundled under its

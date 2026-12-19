@@ -35,13 +35,14 @@ def track_from_detection(
     own: Track,
     ground: GroundPoint,
     *,
+    camera_heading: float,
     uid: str,
     callsign: str,
     remarks: str,
     timestamp: datetime,
 ) -> Track:
     """Place a detected object on the map, relative to the bridge's own position."""
-    lat, lon = destination_point(own.lat, own.lon, ground.bearing, ground.distance)
+    lat, lon = destination_point(own.lat, own.lon, camera_heading + ground.bearing, ground.distance)
     return Track(
         uid=uid,
         callsign=callsign,

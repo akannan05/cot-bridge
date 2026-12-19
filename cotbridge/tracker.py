@@ -63,6 +63,10 @@ class IouTracker:
     def confirmed(self) -> list[TrackedObject]:
         return [track for track in self._tracks if track.hits >= self._min_hits]
 
+    def clear(self) -> None:
+        """Forget every object. Ids are never reused."""
+        self._tracks.clear()
+
     def update(self, detections: list[Detection], now: float) -> Changes:
         """Process one frame. ``now`` is in seconds on any monotonic clock."""
         candidates = sorted(

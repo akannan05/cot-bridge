@@ -113,10 +113,14 @@ def to_nmea(motion: Motion, when: datetime, geoid_separation: float) -> tuple[st
     return build_sentence(gga), build_sentence(rmc)
 
 
-async def replay(route: Route, *, rate_hz: float, geoid_separation: float) -> AsyncIterator[str]:
-    """Yield sentences forever, one GGA/RMC pair per epoch, stamped with the current time."""
+async def replay(
+    route: Route, *, start: float, rate_hz: float, geoid_separation: float
+) -> AsyncIterator[str]:
+    """Yield sentences forever, one GGA/RMC pair per epoch, stamped with the current time.
+
+    The route begins at ``start``, on the event loop's clock.
+    """
     loop = asyncio.get_running_loop()
-    start = loop.time()
     epoch = 0
     while True:
         # Deadlines are absolute, so time spent downstream does not accumulate as drift.

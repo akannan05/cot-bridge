@@ -1,4 +1,5 @@
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -7,13 +8,14 @@ from cotbridge.detections import DetectionStage
 from cotbridge.geo import Camera, distance_and_bearing
 from cotbridge.inputs.detector import Box, Detection, FrameResult
 from cotbridge.metrics import Metrics
+from cotbridge.position import Pose
 from cotbridge.track import TYPE_SELF, Track
 from cotbridge.tracker import IouTracker
 from cotbridge.transport import Publisher
 from cotbridge.web.feed import Feed
 
 START = datetime(2026, 12, 19, tzinfo=UTC)
-OWN = Track(
+OWN_TRACK = Track(
     uid="cotbridge-01",
     callsign="EDGE-1",
     cot_type=TYPE_SELF,
@@ -24,6 +26,9 @@ OWN = Track(
     le=10,
     timestamp=START,
 )
+# Travelling north-east, with a camera that points 45 degrees to the right: it looks east.
+OWN = Pose(OWN_TRACK, heading=45)
+YAW = 45
 # Bottom centre at the middle of a 200 x 200 image.
 PERSON = Detection(Box(90, 60, 110, 100), "person", 0.87)
 
@@ -40,7 +45,7 @@ class FakeSender:
 def make_stage(sender: FakeSender) -> DetectionStage:
     return DetectionStage(
         IouTracker(min_iou=0.3, min_hits=1, lost_after=1.0),
-        Camera(heading_deg=90, pitch_deg=45, height_m=10, hfov_deg=90, max_range_m=100),
+        Camera(pitch_deg=45, height_m=10, hfov_deg=90, max_range_m=100, aim_error_deg=1),
         Publisher(
             sender,
             metrics=Metrics(),
@@ -50,6 +55,8 @@ def make_stage(sender: FakeSender) -> DetectionStage:
             self_stale_seconds=60,
             detection_stale_seconds=15,
         ),
+        yaw=YAW,
+        lost_after=1.0,
         uid_prefix="cotbridge-01.ab12",
     )
 
@@ -71,7 +78,7 @@ def test_detection_becomes_a_marker_in_the_right_place() -> None:
     assert contact.get("callsign") == "person-1"
     # The camera looks east, and the centre of its view is 10 m away.
     there = float(point.attrib["lat"]), float(point.attrib["lon"])
-    distance, bearing = distance_and_bearing(OWN.lat, OWN.lon, *there)
+    distance, bearing = distance_and_bearing(OWN_TRACK.lat, OWN_TRACK.lon, *there)
     assert distance == pytest.approx(10, abs=0.05)
     assert bearing == pytest.approx(90, abs=0.2)
     assert 5 < float(point.attrib["ce"]) < 6  # a little worse than the bridge's own 5 m
@@ -105,10 +112,43 @@ def test_objects_above_the_horizon_are_not_published() -> None:
     assert sender.events == []
 
 
-def test_closing_removes_all_markers() -> None:
+def test_reset_removes_all_markers() -> None:
     sender = FakeSender()
     stage = make_stage(sender)
     stage.process(frame(0, PERSON, Detection(Box(10, 60, 30, 100), "person", 0.9)), OWN)
-    stage.close()
-    stage.close()
+    stage.reset()
+    stage.reset()
     assert [e.get("type") for e in sender.events] == ["a-u-G"] * 2 + ["t-x-d-d"] * 2
+
+
+def test_a_jump_in_the_video_starts_afresh() -> None:
+    sender = FakeSender()
+    stage = make_stage(sender)
+    stage.process(frame(0, PERSON), OWN)
+    # The same box, but in a different scene: not the same person.
+    stage.process(replace(frame(0.1, PERSON), scene_changed=True), OWN)
+    assert [(e.get("type"), e.get("uid")) for e in sender.events] == [
+        ("a-u-G", "cotbridge-01.ab12.1"),
+        ("t-x-d-d", "cotbridge-01.ab12.1.delete"),
+        ("a-u-G", "cotbridge-01.ab12.2"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "box", [Box(0, 60, 20, 100), Box(180, 60, 200, 100), Box(90, 160, 110, 200)], ids=str
+)
+def test_objects_cut_off_by_the_image_edge_are_not_placed(box: Box) -> None:
+    sender = FakeSender()
+    make_stage(sender).process(frame(0, Detection(box, "car", 0.9)), OWN)
+    assert sender.events == []
+
+
+def test_marker_is_deleted_when_an_object_in_view_can_no_longer_be_placed() -> None:
+    sender = FakeSender()
+    stage = make_stage(sender)
+    stage.process(frame(0, PERSON), OWN)
+    for step in range(1, 12):  # still seen, but the position is unknown for 1.1 s
+        stage.process(frame(step / 10, PERSON), None)
+    assert [e.get("type") for e in sender.events] == ["a-u-G", "t-x-d-d"]
+    stage.process(frame(1.2, PERSON), OWN)  # and it can come back
+    assert sender.events[-1].get("uid") == sender.events[0].get("uid")

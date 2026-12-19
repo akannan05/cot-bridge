@@ -28,11 +28,12 @@ ASSETS = [
         "AGPL-3.0, Ultralytics",
     ),
     Asset(
-        ROOT / "data" / "sample.mp4",
-        "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/"
-        "57978890822836f2b4743852f04f62fc511757e4/person-bicycle-car-detection.mp4",
-        "452b11b7e0efbd019f1d9570d0c790e90416ad4ad29eec6003872d08443140ef",
-        "CC BY 4.0, Intel",
+        ROOT / "data" / "sf_drive.hevc",
+        "https://raw.githubusercontent.com/commaai/comma2k19/"
+        "4c7f1a6e1957745beadc1def0e7225f559b09a2a/Example_1/"
+        "b0c9d2329ad1606b%7C2018-08-02--08-34-47/40/video.hevc",
+        "1551393e01bea2dc149d7f01dcbea6e7909f1436b0ddcacf8a3bc5654335cb87",
+        "MIT, comma.ai",
     ),
 ]
 
@@ -42,15 +43,27 @@ def fetch(asset: Asset) -> None:
     if asset.path.exists() and _digest(asset.path.read_bytes()) == asset.sha256:
         print(f"{name}: already present")
         return
-    with urllib.request.urlopen(asset.url, timeout=60) as response:
-        content = response.read()
+    content = _download(asset.url, str(name))
     if _digest(content) != asset.sha256:
         raise ValueError(f"{name}: checksum mismatch, not saved")
     # Rename into place, so that an interrupted run cannot leave half a file behind.
     partial = asset.path.with_suffix(".part")
     partial.write_bytes(content)
     partial.replace(asset.path)
-    print(f"{name}: downloaded, {len(content) / 1e6:.1f} MB ({asset.licence})")
+    print(f"{name}: downloaded {len(content) / 1e6:.1f} MB ({asset.licence})")
+
+
+def _download(url: str, name: str) -> bytes:
+    content = bytearray()
+    with urllib.request.urlopen(url, timeout=60) as response:
+        size = int(response.headers.get("Content-Length") or 0)
+        while chunk := response.read(1 << 18):
+            content += chunk
+            if sys.stderr.isatty() and size:
+                print(f"\r{name}: {len(content) / size:4.0%} ", end="", file=sys.stderr)
+    if sys.stderr.isatty():
+        print("\r", end="", file=sys.stderr)
+    return bytes(content)
 
 
 def _digest(content: bytes) -> str:

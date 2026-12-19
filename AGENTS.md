@@ -38,11 +38,12 @@ inputs (gps_sim, detector) -> normalizer -> Track -> geo (detections) -> cot enc
 ```
 
 1. **Inputs**
-   - `gps_sim`: replays `data/ucla_walk.gpx` as NMEA `$GPGGA`/`$GPRMC` at a configurable 1–10 Hz.
+   - `gps_sim`: replays `data/sf_drive.gpx` as NMEA `$GPGGA`/`$GPRMC` at a configurable 1–10 Hz.
      `nmea.py` parses NMEA (also usable later with a real serial GPS); reject malformed sentences
      with checksum validation, never crash.
-   - `detector`: YOLO (`models/yolo11n.onnx`) via **ONNX Runtime** (CPU EP) on `data/sample.mp4`
-     or webcam. Letterbox preprocessing, NMS, class + confidence output.
+   - `detector`: YOLO (`models/yolo11n.onnx`) via **ONNX Runtime** (CPU EP) on
+     `data/sf_drive.hevc` or webcam. The video and the GPX track were recorded together and replay
+     in step. Letterbox preprocessing, NMS, class + confidence output.
 2. **Track model** (`track.py`): frozen dataclass — `uid, callsign, cot_type, lat, lon, hae, ce,
    le, course, speed, timestamp, remarks`.
 3. **Geolocation** (`geo.py`): the camera is mounted at the current simulated GPS position with
@@ -100,7 +101,7 @@ overview.
 | 1 | Repo scaffold, `Track`, CoT encoder + pytest | Encoder output parses, matches spec fields, stale > start, times are UTC ISO-8601 |
 | 2 | GPS sim + NMEA parser + UDP transport | `tcpdump -i lo udp port 6969` shows events at configured rate; malformed NMEA test passes |
 | 3 | Viewer path | Leaflet map shows the marker walking the GPX route; README documents WinTAK and ATAK-emulator setup (`adb emu redir add udp:4242:4242`) |
-| 4 | Detector + geolocation + IoU tracker | Detections from `sample.mp4` appear as `a-u-G` markers in plausible positions; lost tracks send `t-x-d-d`; geo math unit-tested against hand-computed points |
+| 4 | Detector + geolocation + IoU tracker | Detections from `sf_drive.hevc` appear as `a-u-G` markers in plausible positions; lost tracks send `t-x-d-d`; geo math unit-tested against hand-computed points |
 | 5 | Docker + multi-arch + CI | `docker compose up` runs the full demo; `docker buildx build --platform linux/amd64,linux/arm64` succeeds; GitHub Actions runs tests on both arches (arm64 via QEMU) and pushes to GHCR |
 | 6 | netem link emulation | `make linktest PROFILE=good|degraded|bad` runs a 5-min replay and writes `results/linktest.md` with delivery rate, p50/p95 marker lag, time-to-clear for lost tracks |
 | 7 | README + demo GIF | A new user runs the demo in < 10 minutes from the README alone |
@@ -131,7 +132,7 @@ cot-bridge/
     profiles.yaml
   tests/
     test_cot.py  test_nmea.py  test_geo.py  test_tracker.py  test_transport_loopback.py
-  data/ucla_walk.gpx  data/sample.mp4 (or a download script)
+  data/sf_drive.gpx   # the matching video, sf_drive.hevc, is fetched by scripts/fetch_assets.py
   models/README.md    # how to export yolo11n to ONNX
   results/            # linktest outputs (generated)
   Dockerfile

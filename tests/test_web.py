@@ -18,7 +18,7 @@ from cotbridge.track import TYPE_DETECTION, Track
 from cotbridge.web.feed import Feed, Subscription
 from cotbridge.web.server import WebServer, create_app
 
-GPX = Path(__file__).parent.parent / "data" / "ucla_walk.gpx"
+GPX = Path(__file__).parent.parent / "data" / "sf_drive.gpx"
 TRACK = Track(
     uid="det-1",
     callsign="person-1",
