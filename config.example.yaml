@@ -1,6 +1,10 @@
 # Every value here is the default. Override any field with an environment variable:
 # COTBRIDGE_<SECTION>__<FIELD>, e.g. COTBRIDGE_GPS__RATE_HZ=5
 
+# A recorded drive from data/drives.toml, such as night_city. It takes the place of gps.gpx_path,
+# detection.source, detection.fps, and the camera angles below. null: use those settings as they are.
+drive: null
+
 bridge:
   uid: cotbridge-01
   callsign: EDGE-1

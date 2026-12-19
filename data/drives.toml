@@ -1,0 +1,70 @@
+# Recorded drives. Choose one with the `drive` setting. Written by scripts/add_drive.py.
+#
+# Derived from comma2k19, Copyright (c) 2018 comma.ai, MIT License. Each video is one compressed
+# file inside a large archive: `offset` and `size` say which bytes to download.
+
+[sf_drive]
+description = "San Francisco drive"
+segment = "Chunk_1/b0c9d2329ad1606b|2018-08-02--08-34-47/40"
+camera_yaw_deg = -0.8
+camera_pitch_deg = 3.8
+video_fps = 20
+video.url = "https://huggingface.co/datasets/commaai/comma2k19/resolve/4bff77c7254c654c28d4c2726186b4e825adccee/raw_data/Chunk_1.zip"
+video.offset = 8319685758
+video.size = 37497474
+video.sha256 = "1551393e01bea2dc149d7f01dcbea6e7909f1436b0ddcacf8a3bc5654335cb87"
+
+[city_turns]
+description = "City streets with tram tracks and sharp turns"
+segment = "Chunk_1/b0c9d2329ad1606b|2018-07-29--11-17-20/4"
+camera_yaw_deg = -0.7
+camera_pitch_deg = 3.5
+video_fps = 20
+video.url = "https://huggingface.co/datasets/commaai/comma2k19/resolve/4bff77c7254c654c28d4c2726186b4e825adccee/raw_data/Chunk_1.zip"
+video.offset = 1028773065
+video.size = 37465149
+video.sha256 = "b05fa6b400ef9c1a9d2d476b4b29cff30983ed18bce209240d22e6f415aa6fd4"
+
+[busy_street]
+description = "Street with shops and parked cars"
+segment = "Chunk_1/b0c9d2329ad1606b|2018-08-17--14-17-47/13"
+camera_yaw_deg = -0.9
+camera_pitch_deg = 3.7
+video_fps = 20
+video.url = "https://huggingface.co/datasets/commaai/comma2k19/resolve/4bff77c7254c654c28d4c2726186b4e825adccee/raw_data/Chunk_1.zip"
+video.offset = 7565313474
+video.size = 37505618
+video.sha256 = "bc7defda837bf2966eb22d149738a11d1275474a9b44318707aba1c147b35ffd"
+
+[stop_and_go]
+description = "Queuing traffic"
+segment = "Chunk_1/b0c9d2329ad1606b|2018-08-03--10-35-16/14"
+camera_yaw_deg = -0.5
+camera_pitch_deg = 3.6
+video_fps = 20
+video.url = "https://huggingface.co/datasets/commaai/comma2k19/resolve/4bff77c7254c654c28d4c2726186b4e825adccee/raw_data/Chunk_1.zip"
+video.offset = 751545469
+video.size = 37458781
+video.sha256 = "0f23669395421dab3774eb80e386c9dea8634cf371c0a6f1ee0c9579a1054357"
+
+[night_city]
+description = "City at night"
+segment = "Chunk_1/b0c9d2329ad1606b|2018-08-14--20-41-07/5"
+camera_yaw_deg = -0.7
+camera_pitch_deg = 3.6
+video_fps = 20
+video.url = "https://huggingface.co/datasets/commaai/comma2k19/resolve/4bff77c7254c654c28d4c2726186b4e825adccee/raw_data/Chunk_1.zip"
+video.offset = 3502398493
+video.size = 37493266
+video.sha256 = "cab8fe902fea9adc8162589ac20598ab0832ef54a95cb738c64e9a9e5bebede6"
+
+[highway]
+description = "Fast, hilly highway"
+segment = "Chunk_1/b0c9d2329ad1606b|2018-07-29--12-02-42/27"
+camera_yaw_deg = -0.8
+camera_pitch_deg = 3.7
+video_fps = 20
+video.url = "https://huggingface.co/datasets/commaai/comma2k19/resolve/4bff77c7254c654c28d4c2726186b4e825adccee/raw_data/Chunk_1.zip"
+video.offset = 7087317603
+video.size = 37538103
+video.sha256 = "91391bd4375cb72b350519eeba9e6373908cbae070eb1dccfeb8947bfc6b7032"

@@ -1,4 +1,5 @@
 # The full demo: docker compose up --build
+# Choose another drive from data/drives.toml with DRIVE=night_city docker compose up --build
 name: cot-bridge
 
 x-bridge-image: &bridge-image
@@ -9,10 +10,10 @@ x-bridge-image: &bridge-image
   security_opt: ["no-new-privileges:true"]
 
 services:
-  # Downloads the model and the sample video once, into a volume.
+  # Downloads the model and the video of the drive once, into a volume.
   assets:
     <<: *bridge-image
-    entrypoint: [python, scripts/fetch_assets.py, --dir, /assets]
+    entrypoint: [python, scripts/fetch_assets.py, --dir, /assets, --drive, "${DRIVE:-sf_drive}"]
     command: []
     volumes: ["assets:/assets"]
 
@@ -22,6 +23,7 @@ services:
       assets:
         condition: service_completed_successfully
     environment:
+      COTBRIDGE_DRIVE: ${DRIVE:-sf_drive}
       # A TAK client on this computer, listening on UDP port 4242. It is fine if there is none.
       COTBRIDGE_TRANSPORT__HOST: ${TAK_HOST:-host.docker.internal}
     extra_hosts: ["host.docker.internal:host-gateway"]

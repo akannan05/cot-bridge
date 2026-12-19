@@ -28,6 +28,12 @@ def test_stationary_has_zero_speed_and_no_course() -> None:
     assert (motion.speed_mps, motion.course) == (0, None)
 
 
+def test_position_noise_while_stopped_is_not_a_course() -> None:
+    centimetre = 1e-7
+    route = Route([Waypoint(0, 0, 0, 0), Waypoint(0.2, centimetre, centimetre, 0)])
+    assert route.at(0.1).course is None
+
+
 def test_route_loops() -> None:
     assert ROUTE.at(ROUTE.duration) == ROUTE.at(0)
     assert ROUTE.at(25) == ROUTE.at(5)

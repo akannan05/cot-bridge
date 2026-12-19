@@ -5,6 +5,7 @@
 !config.example.yaml
 !cotbridge
 !data/*.gpx
+!data/drives.toml
 !scripts
 !tests
 **/__pycache__

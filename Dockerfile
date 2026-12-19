@@ -30,10 +30,11 @@ COPY --from=build /app/.venv .venv
 COPY config.example.yaml ./
 COPY data data
 COPY scripts/fetch_assets.py scripts/
-# The model and the video are not in the image: they are large, and the model has its own licence.
+# The model and the videos are not in the image: they are large, and the model has its own licence.
+# These links lead to where they are downloaded.
+RUN ln -s /assets/models models \
+    && for gpx in data/*.gpx; do ln -s "/assets/${gpx%.gpx}.hevc" data/; done
 ENV PATH=/app/.venv/bin:$PATH \
-    COTBRIDGE_DETECTION__MODEL_PATH=/assets/models/yolo11n.onnx \
-    COTBRIDGE_DETECTION__SOURCE=/assets/data/sf_drive.hevc \
     COTBRIDGE_WEB__HOST=0.0.0.0
 USER 10001:10001
 EXPOSE 8080

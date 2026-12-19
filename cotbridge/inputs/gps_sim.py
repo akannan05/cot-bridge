@@ -10,11 +10,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
+from typing import Final
 
 from cotbridge.geo import distance_and_bearing
 from cotbridge.inputs.nmea import KNOTS_TO_MPS, build_sentence
 
 log = logging.getLogger(__name__)
+
+_STATIONARY_MPS: Final = 0.5
+"""Below this, position noise is as large as the movement, so the course would be random."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,12 +92,13 @@ class Route:
         seconds = b.offset - a.offset
         fraction = (elapsed - a.offset) / seconds
         distance, bearing = distance_and_bearing(a.lat, a.lon, b.lat, b.lon)
+        speed = distance / seconds
         return Motion(
             lat=a.lat + (b.lat - a.lat) * fraction,
             lon=a.lon + (b.lon - a.lon) * fraction,
             altitude_msl=a.altitude_msl + (b.altitude_msl - a.altitude_msl) * fraction,
-            speed_mps=distance / seconds,
-            course=bearing if distance > 0 else None,
+            speed_mps=speed,
+            course=bearing if speed >= _STATIONARY_MPS else None,
         )
 
 

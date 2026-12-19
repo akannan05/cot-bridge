@@ -2,8 +2,8 @@
 
 An edge gateway that turns GPS positions and camera detections into Cursor on Target (CoT) events
 and streams them over UDP to TAK clients such as ATAK and WinTAK. It needs no hardware: it
-replays a real one-minute drive through San Francisco, with GPS and dashcam video that were recorded
-together.
+replays real one-minute drives in and around San Francisco, with GPS and dashcam video that were
+recorded together.
 
 > Work in progress. Link emulation is still to come.
 
@@ -65,6 +65,35 @@ builder may lack. Remove it with `docker buildx rm cot-bridge`.
 CI runs the tests on both architectures, with ARM64 emulated by QEMU. Tests that check timing are
 skipped there, because emulation is too slow for them.
 
+## Drives
+
+Each drive has a video and the GPS track that was recorded with it. Choose one with `DRIVE`:
+
+```
+DRIVE=night_city docker compose up --build
+make run DRIVE=night_city
+```
+
+| Drive | Scene |
+| --- | --- |
+| `sf_drive` | Wide city street (the default) |
+| `city_turns` | City streets with tram tracks and sharp turns |
+| `busy_street` | Street with shops and parked cars |
+| `stop_and_go` | Queuing traffic |
+| `night_city` | City at night. Cars far from street lights are often missed |
+| `highway` | Fast, hilly highway |
+
+The video is downloaded the first time (37 MB each). `make assets DRIVE=all` downloads them all.
+
+Selecting a drive also sets the camera angles, which were worked out from each recording. To add another
+of the 2019 one-minute recordings in comma2k19, give its name, the recording and a description:
+
+```
+uv run python scripts/add_drive.py my_drive "Chunk_2/b0c9d2329ad1606b|2018-11-03--15-05-15/5" "A sunny street"
+```
+
+Prefer recordings from the car `b0c9d2329ad1606b`. The camera height was only measured for that one.
+
 ## Detection
 
 YOLO11n runs on the CPU through ONNX Runtime. Objects are followed from frame to frame, projected
@@ -105,7 +134,7 @@ small sample of 125 sightings. Slopes and suspension movement account for much o
 - Objects are not placed while they are cut off by the edge of the searched area.
 - Objects are followed by box overlap alone. One that is hidden for over a second comes back as a new
   object, so a row of parked cars produces many short-lived markers.
-- The drive repeats every minute, so the vehicle jumps back to the start.
+- A drive repeats every minute, so the vehicle jumps back to the start.
 
 ## Endpoints
 
@@ -184,9 +213,9 @@ make test
 
 ## Credits
 
-- The drive is from [comma2k19](https://github.com/commaai/comma2k19), Copyright (c) 2018 comma.ai,
-  under the [MIT License](https://github.com/commaai/comma2k19/blob/master/LICENSE). The video is
-  downloaded, not included. `data/sf_drive.gpx` was derived from it by `scripts/make_drive_gpx.py`.
+- The drives are from [comma2k19](https://github.com/commaai/comma2k19), Copyright (c) 2018 comma.ai,
+  under the [MIT License](https://github.com/commaai/comma2k19/blob/master/LICENSE). The videos are
+  downloaded, not included. The GPX files in `data/` were derived from it by `scripts/add_drive.py`.
 - Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 - The detection model is [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO11n, under
   **AGPL-3.0**. It is also downloaded, not included. See [models/README.md](models/README.md).

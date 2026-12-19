@@ -3,8 +3,10 @@
 install:  ## Create .venv and install the package with dev tools, at locked versions
 	uv sync --extra dev
 
-assets:  ## Download the detection model and sample video
-	uv run python scripts/fetch_assets.py
+DRIVE ?= sf_drive
+
+assets:  ## Download the detection model and a drive's video. DRIVE=all downloads every video.
+	uv run python scripts/fetch_assets.py --drive $(DRIVE)
 
 lint:
 	uv run --extra dev ruff check .
@@ -14,8 +16,8 @@ lint:
 test:
 	uv run --extra dev pytest -q
 
-run: assets
-	uv run python -m cotbridge --config config.example.yaml
+run: assets  ## Run the bridge. DRIVE is one of the names in data/drives.toml.
+	COTBRIDGE_DRIVE=$(DRIVE) uv run python -m cotbridge --config config.example.yaml
 
 build-multiarch:  ## Build for both architectures. The result stays in the build cache.
 	docker buildx inspect cot-bridge >/dev/null 2>&1 || docker buildx create --name cot-bridge

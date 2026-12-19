@@ -45,7 +45,7 @@ jobs:
           path: |
             models/yolo11n.onnx
             data/sf_drive.hevc
-          key: assets-${{ hashFiles('scripts/fetch_assets.py') }}
+          key: assets-${{ hashFiles('scripts/fetch_assets.py', 'data/drives.toml') }}
       - run: python3 scripts/fetch_assets.py
       - uses: docker/build-push-action@v7
         with:

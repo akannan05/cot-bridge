@@ -1,9 +1,11 @@
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from cotbridge.config import Config, TransportConfig
+from cotbridge.config import DRIVES, Config, TransportConfig
+from cotbridge.inputs.gps_sim import Route
 
 EXAMPLE = Path(__file__).parent.parent / "config.example.yaml"
 
@@ -20,6 +22,35 @@ def test_environment_overrides_yaml_field_by_field(
     monkeypatch.setenv("COTBRIDGE_GPS__RATE_HZ", "5")
     gps = Config.load(path).gps
     assert (gps.rate_hz, gps.geoid_separation_m) == (5, -10)
+
+
+def test_a_drive_brings_its_own_gps_video_and_camera(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COTBRIDGE_DRIVE", "night_city")
+    monkeypatch.setenv("COTBRIDGE_CAMERA__YAW_DEG", "5")
+    config = Config.load(EXAMPLE)
+    assert config.gps.gpx_path == Path("data/night_city.gpx")
+    assert config.detection.source == "data/night_city.hevc"
+    assert config.camera.pitch_deg == 3.6
+    assert config.camera.yaw_deg == 5  # The environment still wins.
+    assert config.camera.height_m == 1.45  # Not part of a drive.
+
+
+def test_the_default_settings_are_those_of_the_default_drive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("COTBRIDGE_DRIVE", "sf_drive")
+    assert Config.load() == Config(drive="sf_drive")
+
+
+def test_unknown_drive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COTBRIDGE_DRIVE", "moon")
+    with pytest.raises(ValueError, match="choose from sf_drive, "):
+        Config.load()
+
+
+@pytest.mark.parametrize("name", tomllib.loads(DRIVES.read_text()))
+def test_every_drive_has_a_track_as_long_as_its_video(name: str) -> None:
+    assert Route.from_gpx(DRIVES.with_name(f"{name}.gpx")).duration == pytest.approx(60, abs=0.2)
 
 
 @pytest.mark.parametrize(

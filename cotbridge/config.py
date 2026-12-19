@@ -4,9 +4,11 @@ Nested fields use a double underscore: ``gps.rate_hz`` is ``COTBRIDGE_GPS__RATE_
 Unknown keys are errors, so a typo cannot silently leave a default in place.
 """
 
+import os
+import tomllib
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -14,6 +16,9 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 Seconds = Annotated[float, Field(ge=0.1, le=86_400)]
 RateHz = Annotated[float, Field(gt=0.0, le=100.0)]
+
+DRIVES = Path("data/drives.toml")
+"""Recorded drives, for the ``drive`` setting."""
 
 _MULTICAST_PORT = 6969
 _UNICAST_PORT = 4242
@@ -147,6 +152,9 @@ class Config(BaseSettings):
         env_prefix="COTBRIDGE_", env_nested_delimiter="__", extra="forbid", frozen=True
     )
 
+    drive: str | None = None
+    """A recorded drive from ``DRIVES``. It takes the place of the GPS track, the video and the
+    camera angles in the file. Environment variables still override those one by one."""
     bridge: BridgeConfig = BridgeConfig()
     gps: GpsConfig = GpsConfig()
     camera: CameraConfig = CameraConfig()
@@ -182,4 +190,25 @@ class Config(BaseSettings):
             data = {}
         if not isinstance(data, dict) or not all(isinstance(key, str) for key in data):
             raise ValueError(f"{path} must contain a mapping at the top level")
+        drive = os.environ.get("COTBRIDGE_DRIVE") or data.get("drive")
+        if drive is not None:
+            data = _with_drive(data, str(drive))
         return cls(**data)
+
+
+def _with_drive(data: dict[str, Any], name: str) -> dict[str, Any]:
+    """Return the settings with those of a recorded drive filled in."""
+    drives = tomllib.loads(DRIVES.read_text(encoding="utf-8"))
+    if name not in drives:
+        raise ValueError(f"unknown drive {name!r}, choose from {', '.join(drives)}")
+    drive = drives[name]
+    sections = {
+        "gps": {"gpx_path": DRIVES.with_name(f"{name}.gpx")},
+        "camera": {"yaw_deg": drive["camera_yaw_deg"], "pitch_deg": drive["camera_pitch_deg"]},
+        "detection": {
+            "source": str(DRIVES.with_name(f"{name}.hevc")),
+            "fps": drive["video_fps"],
+        },
+    }
+    merged = {key: {**(data.get(key) or {}), **values} for key, values in sections.items()}
+    return {**data, **merged, "drive": name}
