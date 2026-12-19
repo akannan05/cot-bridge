@@ -16,22 +16,41 @@
     background: #fff; border-radius: 6px; box-shadow: 0 1px 6px rgb(0 0 0 / .35);
   }
   #panel { top: 12px; right: 12px; width: 260px; max-height: calc(100% - 60px); }
-  #metrics { bottom: 12px; left: 12px; width: 320px; max-height: calc(100% - 110px); }
+  /* The drawer slides as one piece: the metrics, with the button attached to their edge. */
+  #drawer {
+    --width: min(320px, calc(100vw - 48px));
+    position: absolute; z-index: 1100; top: 0; bottom: 0; left: 0; width: var(--width);
+    transform: translateX(-100%); transition: transform .2s ease-out;
+  }
+  #drawer.open { transform: none; }
+  #metrics {
+    height: 100%; overflow: auto; box-sizing: border-box; padding: 16px 18px;
+    background: #fff; box-shadow: 0 0 8px rgb(0 0 0 / .35);
+  }
+  #drawer-toggle {
+    position: absolute; left: 100%; top: 50%; width: 28px; height: 72px; margin-top: -36px;
+    padding: 0; border: 0; border-radius: 0 8px 8px 0; background: #fff; color: var(--ink);
+    box-shadow: 3px 0 6px rgb(0 0 0 / .25); font-size: 20px; line-height: 1; cursor: pointer;
+  }
+  #drawer-toggle:hover { background: #eef2f5; }
+  #drawer-toggle:focus-visible { outline: 2px solid var(--friend); outline-offset: -4px; }
   #metrics.offline > :not(header) { opacity: .45; }
   #metrics header { display: flex; justify-content: space-between; align-items: baseline; }
-  h2 { font-size: 15px; margin: 0; }
+  h2 { font-size: 18px; margin: 0; }
+  h3 { font-size: 14px; margin: 20px 0 4px; }
   #health.bad { color: #b3261e; font-weight: 600; }
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0; }
   .tiles dt, caption, th, #chart figcaption { color: var(--muted); font-size: 12px; font-weight: 400; }
-  .tiles dd { margin: 0; font-size: 20px; font-weight: 600; white-space: nowrap; }
+  .tiles dd { margin: 0; font-size: 22px; font-weight: 600; white-space: nowrap; }
   .tiles small { font-size: 12px; font-weight: 400; color: var(--muted); }
   #chart { margin: 0 0 8px; }
   #chart figcaption { display: flex; justify-content: space-between; }
-  #chart svg { display: block; width: 100%; height: 44px; overflow: visible; touch-action: none; }
+  #chart svg { display: block; width: 100%; height: 88px; overflow: visible; touch-action: none; }
+  .note { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
   table { width: 100%; border-collapse: collapse; }
   th { text-align: left; }
   td, thead th + th { text-align: right; font-variant-numeric: tabular-nums; }
-  th, td { padding: 3px 0; border-top: 1px solid #e3e8ec; }
+  th, td { padding: 5px 0; border-top: 1px solid #e3e8ec; }
   h1 { font-size: 15px; margin: 0 0 2px; }
   #status { color: var(--muted); }
   #status.down { color: #b3261e; font-weight: 600; }
@@ -49,8 +68,8 @@
   .leaflet-tooltip { font-weight: 600; padding: 1px 5px; }
   @media (max-width: 700px) {
     #panel { width: auto; left: 12px; top: auto; bottom: 28px; max-height: 35%; }
-    #metrics { width: auto; left: 56px; right: 12px; top: 12px; bottom: auto; max-height: 50%; }
   }
+  @media (prefers-reduced-motion: reduce) { #drawer { transition: none; } }
 </style>
 </head>
 <body>
@@ -59,15 +78,15 @@
   <h1>CoT Edge Bridge</h1>
   <div id="status" role="status">Connecting…</div>
   <label><input type="checkbox" id="follow" checked> Follow the bridge</label>
-  <label><input type="checkbox" id="show-metrics"> Show metrics</label>
   <ul id="tracks"></ul>
 </section>
-<section id="metrics" class="card" aria-label="Metrics" hidden>
+<div id="drawer">
+<section id="metrics" aria-label="Metrics">
   <header><h2>Metrics</h2><span id="health">No data yet</span></header>
   <dl class="tiles">
     <div><dt>Send rate</dt><dd><span data-stat="rate">–</span> <small>msg/s</small></dd></div>
     <div><dt>GPS fix age</dt><dd><span data-stat="age">–</span> <small>s</small></dd></div>
-    <div><dt>Detector</dt><dd><span data-stat="fps">–</span> <small>fps</small></dd></div>
+    <div><dt>Detector</dt><dd><span data-stat="fps">–</span> <small id="fps-unit">fps</small></dd></div>
   </dl>
   <figure id="chart">
     <figcaption><span>Send rate, last 5 min</span><span id="readout"></span></figcaption>
@@ -77,25 +96,36 @@
       <line id="cursor" y1="0" y2="44" stroke="var(--muted)" vector-effect="non-scaling-stroke" visibility="hidden"/>
     </svg>
   </figure>
+  <h3>Time to send</h3>
   <table>
-    <thead><tr><th>Time to send</th><th>p50</th><th>p95</th></tr></thead>
+    <thead><tr><th></th><th>p50</th><th>p95</th></tr></thead>
     <tbody>
-      <tr title="GPS times are rounded down to 10 ms, which adds up to 10 ms to these figures"><th>GPS position ⓘ</th><td data-stat="self-p50">–</td><td data-stat="self-p95">–</td></tr>
+      <tr><th>GPS position*</th><td data-stat="self-p50">–</td><td data-stat="self-p95">–</td></tr>
       <tr><th>Detection</th><td data-stat="detection-p50">–</td><td data-stat="detection-p95">–</td></tr>
     </tbody>
   </table>
+  <p class="note">* Reads up to 10 ms high: GPS times are rounded down to 10 ms.</p>
+  <h3>Sent</h3>
   <table>
     <tbody>
-      <tr><th>Sent: positions</th><td data-stat="sent-self">–</td></tr>
-      <tr><th>Sent: detections</th><td data-stat="sent-detection">–</td></tr>
-      <tr><th>Sent: deletes</th><td data-stat="sent-delete">–</td></tr>
-      <tr><th>Dropped: network</th><td data-stat="dropped-network">–</td></tr>
-      <tr><th>Dropped: rate limit</th><td data-stat="dropped-rate_limit">–</td></tr>
-      <tr><th>Bad NMEA sentences</th><td data-stat="nmea">–</td></tr>
-      <tr><th>Uptime</th><td data-stat="uptime">–</td></tr>
+      <tr><th>Positions</th><td data-stat="sent-self">–</td></tr>
+      <tr><th>Detections</th><td data-stat="sent-detection">–</td></tr>
+      <tr><th>Deletes (lost tracks)</th><td data-stat="sent-delete">–</td></tr>
     </tbody>
   </table>
+  <h3>Problems</h3>
+  <table>
+    <tbody>
+      <tr><th>Dropped by the network</th><td data-stat="dropped-network">–</td></tr>
+      <tr><th>Held back by the rate limit</th><td data-stat="dropped-rate_limit">–</td></tr>
+      <tr><th>Bad NMEA sentences</th><td data-stat="nmea">–</td></tr>
+    </tbody>
+  </table>
+  <h3>Uptime</h3>
+  <div data-stat="uptime">–</div>
 </section>
+<button id="drawer-toggle" type="button" aria-controls="metrics"></button>
+</div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script>
 "use strict";
@@ -205,7 +235,9 @@ setInterval(() => {
 // ---- Metrics panel ----
 const CHART = { width: 292, height: 40, top: 2, seconds: 300 };
 const metricsPanel = document.getElementById("metrics");
-const showMetrics = document.getElementById("show-metrics");
+const drawer = document.getElementById("drawer");
+const drawerToggle = document.getElementById("drawer-toggle");
+const mapElement = document.getElementById("map");
 const health = document.getElementById("health");
 const readout = document.getElementById("readout");
 const chartCursor = document.getElementById("cursor");
@@ -213,12 +245,38 @@ const chart = document.querySelector("#chart svg");
 let rates = []; // {at: ms, rate}
 let pointerX = null; // in chart units, while hovering
 
-showMetrics.checked = localStorage.getItem("metrics") !== "off";
-metricsPanel.hidden = !showMetrics.checked;
-showMetrics.addEventListener("change", () => {
-  metricsPanel.hidden = !showMetrics.checked;
-  localStorage.setItem("metrics", showMetrics.checked ? "on" : "off");
+// On wide screens the map gives up the space, so that "follow" still centres the visible part.
+// It shrinks after the drawer has slid over it and grows before the drawer leaves, so no gap shows.
+const wide = matchMedia("(min-width: 701px)");
+function fitMap() {
+  const inset = wide.matches && drawer.classList.contains("open") ? `${drawer.offsetWidth}px` : "0";
+  if (mapElement.style.left === inset) return;
+  mapElement.style.left = inset;
+  map.invalidateSize({ animate: false });
+}
+
+function setDrawer(open) {
+  drawer.classList.toggle("open", open);
+  metricsPanel.inert = !open; // Keeps hidden content away from the keyboard and screen readers.
+  drawerToggle.textContent = open ? "‹" : "›";
+  drawerToggle.title = open ? "Hide metrics" : "Show metrics";
+  drawerToggle.setAttribute("aria-label", drawerToggle.title);
+  drawerToggle.setAttribute("aria-expanded", open);
+  if (!open) fitMap();
+}
+drawerToggle.addEventListener("click", () => {
+  const open = !drawer.classList.contains("open");
+  setDrawer(open);
+  localStorage.setItem("metrics", open ? "on" : "off");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) fitMap();
 });
+drawer.addEventListener("transitionend", (event) => { if (event.target === drawer) fitMap(); });
+wide.addEventListener("change", fitMap);
+
+// Open by default, except on small screens, where it would cover the map.
+const saved = localStorage.getItem("metrics");
+setDrawer(saved === null ? wide.matches : saved === "on");
+fitMap();
 
 function stat(name, text) {
   document.querySelector(`[data-stat="${name}"]`).textContent = text;
@@ -237,7 +295,9 @@ function showStatus(status) {
     status.gps_fix_age_seconds === null ? "⚠ No GPS fix yet" : "⚠ GPS fix lost";
   stat("rate", fixed(status.send_rate_hz, 1));
   stat("age", fixed(status.gps_fix_age_seconds, 1));
-  stat("fps", fixed(status.detector_fps, 1));
+  const detecting = status.detector_fps !== null;
+  stat("fps", detecting ? fixed(status.detector_fps, 1) : "Off");
+  document.getElementById("fps-unit").hidden = !detecting;
   for (const [kind, latency] of Object.entries(status.latency_seconds)) {
     for (const p of ["p50", "p95"]) {
       stat(`${kind}-${p}`, latency ? `${(latency[p] * 1000).toFixed(1)} ms` : "–");

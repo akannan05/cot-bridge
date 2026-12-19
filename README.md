@@ -15,8 +15,8 @@ make install
 make run
 ```
 
-Open <http://127.0.0.1:8080/> to watch the marker walk the route. **Show metrics** turns the panel with
-health, send rate, latency and message counts on or off. Background tiles come from
+Open <http://127.0.0.1:8080/> to watch the marker walk the route. The button on
+the left edge slides the metrics drawer in and out. Background tiles come from
 OpenStreetMap and need internet access; everything else works offline.
 
 By default CoT goes to the standard TAK multicast group, `239.2.3.1:6969`, on the loopback
