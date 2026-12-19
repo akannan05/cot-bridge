@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Local configuration and secrets
+.env
+/config.yaml
+.claude/settings.local.json
+
+# Large assets are fetched by script, never committed
+*.onnx
+*.pt
+*.mp4
