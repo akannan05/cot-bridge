@@ -26,7 +26,8 @@ tests, docs and measured results matter as much as features.
    is the default.
 4. Never claim something runs on a Raspberry Pi/Jetson in docs; say "multi-arch / ARM64-ready".
 5. Record real measured numbers only. Never invent metrics in the README.
-6. Small, reviewable commits per milestone. Each milestone ends with tests passing. <-- Do not commit anything yourself, allow it to be reviewed by me. Or, commit under my git signature.
+6. Small, reviewable commits per milestone. Each milestone ends with tests passing. Never commit
+   without the author's review. Commits are made under the author's git identity.
 
 ## Architecture
 
@@ -43,7 +44,8 @@ inputs (gps_sim, detector) -> normalizer -> Track -> geo (detections) -> cot enc
      with checksum validation, never crash.
    - `detector`: YOLO (`models/yolo11n.onnx`) via **ONNX Runtime** (CPU EP) on
      `data/sf_drive.hevc` or webcam. The video and the GPX track were recorded together and replay
-     in step. Letterbox preprocessing, NMS, class + confidence output.
+     in step. `data/drives.toml` lists all the drives; the web page can switch between
+     them. Letterbox preprocessing, NMS, class + confidence output.
 2. **Track model** (`track.py`): frozen dataclass — `uid, callsign, cot_type, lat, lon, hae, ce,
    le, course, speed, timestamp, remarks`.
 3. **Geolocation** (`geo.py`): the camera is mounted at the current simulated GPS position with
@@ -55,7 +57,8 @@ inputs (gps_sim, detector) -> normalizer -> Track -> geo (detections) -> cot enc
    (`YYYY-MM-DDTHH:MM:SS.sssZ`). Use `xml.etree.ElementTree`; escape all text.
 5. **Transport** (`transport.py`): async UDP sender supporting multicast (default
    `239.2.3.1:6969`, configurable TTL and interface) and unicast (default port `4242`). Per-uid
-   rate limiting, heartbeat for the bridge's own position, `t-x-d-d` delete when a track is lost.
+   rate limiting, heartbeat for the bridge's own position, `t-x-d-d` delete when a track is lost,
+   repeated because UDP can lose it.
 6. **Web/ops** (`web/`): FastAPI with `/healthz` (last GPS fix age, detector FPS), `/metrics`
    (Prometheus text: msgs sent, send rate, drops, latency histogram), and `/` serving a Leaflet
    map fed by a WebSocket of the same tracks. Structured JSON logging.
@@ -104,55 +107,48 @@ overview.
 | 4 | Detector + geolocation + IoU tracker | Detections from `sf_drive.hevc` appear as `a-u-G` markers in plausible positions; lost tracks send `t-x-d-d`; geo math unit-tested against hand-computed points |
 | 5 | Docker + multi-arch + CI | `docker compose up` runs the full demo; `docker buildx build --platform linux/amd64,linux/arm64` succeeds; GitHub Actions runs tests on both arches (arm64 via QEMU) and pushes to GHCR |
 | 6 | netem link emulation | `make linktest PROFILE=good|degraded|bad` runs a 5-min replay and writes `results/linktest.md` with delivery rate, p50/p95 marker lag, time-to-clear for lost tracks |
-| 7 | README + demo GIF | A new user runs the demo in < 10 minutes from the README alone |
+| 7 | README + demo GIF | A new user can run the demo from the README alone |
 
 ## Repo layout
 
 ```
 cot-bridge/
   cotbridge/
-    __init__.py
-    app.py            # asyncio entrypoint, wires stages from config
-    config.py         # pydantic settings (yaml + env)
-    track.py
-    cot.py
-    geo.py
-    tracker.py        # IoU tracker
-    transport.py
-    inputs/
-      gps_sim.py
-      nmea.py
-      detector.py
-    web/
-      server.py       # FastAPI: /healthz, /metrics, /ws, /
-      static/index.html  # Leaflet map
-  netem/
-    Dockerfile
-    relay.py
-    profiles.yaml
+    __main__.py  app.py   # asyncio entrypoint, wires stages from config
+    config.py             # pydantic settings (yaml + env)
+    drives.py             # the recorded drives, and switching between them
+    track.py              # the data model shared by every stage
+    normalizer.py  position.py      # GPS fixes -> own Track
+    detection_runner.py  vision.py  # runs the detector in its own thread
+    detections.py  tracker.py  geo.py  # boxes -> IoU tracks -> ground positions
+    cot.py                # CoT encoder
+    transport.py          # UDP, rate limits, heartbeat, deletes
+    preview.py            # camera view for the web page
+    metrics.py  logs.py
+    inputs/               # gps_sim.py, nmea.py, detector.py
+    web/                  # FastAPI server, WebSocket feed, static Leaflet page
+  netem/                  # link emulation: relay, link test, analysis, profiles.yaml
+  scripts/                # fetch_assets.py, add_drive.py, benchmark.py
   tests/
-    test_cot.py  test_nmea.py  test_geo.py  test_tracker.py  test_transport_loopback.py
-  data/sf_drive.gpx   # the matching video, sf_drive.hevc, is fetched by scripts/fetch_assets.py
-  models/README.md    # how to export yolo11n to ONNX
-  results/            # linktest outputs (generated)
-  Dockerfile
-  docker-compose.yml
-  Makefile            # test, lint, run, build-multiarch, linktest
-  config.example.yaml
+  data/                   # drives.toml and one GPX per drive; videos are fetched, not committed
+  models/README.md        # about the detection model, which is also fetched
+  results/                # linktest and benchmark outputs
+  docs/demo.gif
+  Dockerfile  docker-compose.yml  Makefile  config.example.yaml
   .github/workflows/ci.yml
-  README.md
-  AGENTS.md
+  README.md  AGENTS.md
 ```
 
 ## Commands (make these work)
 
 ```
-make install          # uv/pip install -e .[dev]
-make lint             # ruff check . && mypy --strict cotbridge
+make install          # uv sync --extra dev
+make lint             # ruff check, ruff format --check, mypy --strict cotbridge netem
 make test             # pytest -q
-make run              # python -m cotbridge --config config.example.yaml
+make run DRIVE=sf_drive  # python -m cotbridge --config config.example.yaml
 make build-multiarch  # docker buildx build --platform linux/amd64,linux/arm64 -t cot-bridge .
 make linktest PROFILE=degraded
+make benchmark        # CPU use, latency and top speed, inside the Docker image
 ```
 
 ## Metrics to capture (into README "Results")

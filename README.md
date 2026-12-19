@@ -16,23 +16,42 @@ recorded together.
 
 ## Quick start
 
-With Docker, about 7 minutes the first time, most of it downloads:
+Requires [Docker](https://docs.docker.com/get-docker/) with Compose.
 
 ```
 git clone https://github.com/akannan05/cot-bridge.git
 cd cot-bridge
-docker compose up --build
+docker compose up
 ```
 
-Open <http://127.0.0.1:8080/> to follow the vehicle and the cars around it. Pick another drive in the
-**Drive** list. The button on the left edge opens the metrics, and the one at the bottom right hides the
-camera view. The map tiles come from OpenStreetMap and need internet access.
+This pulls the published image, downloads the detection model and the recorded drives, and starts the
+bridge. The web interface is then available at `http://localhost:8080`. It provides:
 
-To see the same markers in a TAK client, go to [Viewing in WinTAK or ATAK](#viewing-in-wintak-or-atak).
+- a live map of the vehicle and the objects detected around it
+- the camera view, with detections outlined
+- a **Drive** menu for switching between recordings
+- a metrics panel with message rates, latency and detector speed
+
+The same markers can be displayed in a TAK client. See [Viewing in WinTAK or ATAK](#viewing-in-wintak-or-atak).
+
+### What the image includes
+
+`ghcr.io/akannan05/cot-bridge` is published for `linux/amd64` and `linux/arm64`.
+
+| Component | Details |
+| --- | --- |
+| Bridge | GPS simulator, object detector, tracker, CoT encoder and UDP transport |
+| Web interface | Live map, camera view, metrics, and the health and Prometheus endpoints |
+| Runtime | Python 3.12, ONNX Runtime (CPU) and OpenCV. No GPU is needed |
+| Sample data | GPS tracks and camera settings for six recorded drives |
+
+The detection model and the drive videos are not part of the image. Compose downloads them into a volume
+on first start, so later starts reuse them. The bridge runs as an unprivileged user, and Compose gives
+it a read-only file system.
 
 ### Without Docker
 
-This needs [uv](https://docs.astral.sh/uv/) and `make`.
+Requires [uv](https://docs.astral.sh/uv/) and `make`.
 
 ```
 make install
@@ -73,29 +92,33 @@ COTBRIDGE_GPS__RATE_HZ=10 make run
 
 ## Docker
 
-`docker compose up --build` downloads the model and video into a volume, starts the bridge, and serves
-the page at <http://127.0.0.1:8080/>. Use `WEB_PORT=8081 docker compose up` if that port is taken.
+| Task | Command |
+| --- | --- |
+| Use another port for the web interface | `WEB_PORT=8081 docker compose up` |
+| Send CoT to another device | `TAK_HOST=<address> docker compose up` |
+| Update to the latest image | `docker compose pull` |
+| Build from source | `docker compose up --build` |
+| Stop and remove the containers | `docker compose down` |
 
-CoT goes to UDP port 4242 on the computer running Docker, where a TAK client can pick it up. To send it
-elsewhere, set `TAK_HOST` to an address. If Docker Engine runs inside WSL2, without Docker Desktop,
-"the computer" is the WSL machine. To reach WinTAK on Windows from there:
+By default, CoT is sent to UDP port 4242 on the computer running Docker. If Docker Engine runs inside
+WSL2, without Docker Desktop, that is the WSL machine. To reach WinTAK on Windows from there:
 
 ```
-TAK_HOST=$(ip route show default | awk '{print $3}') docker compose up --build
+TAK_HOST=$(ip route show default | awk '{print $3}') docker compose up
 ```
 
-The image is multi-arch: `make build-multiarch` builds it for `linux/amd64` and `linux/arm64`. It
-creates a separate builder named `cot-bridge`, which comes with the QEMU emulator that Docker's default
-builder may lack. Remove it with `docker buildx rm cot-bridge`. CI runs the tests on both, with ARM64
-emulated. Tests that check timing are skipped there, because emulation is too slow for them.
+`make build-multiarch` builds the image for both architectures. It creates a separate builder named
+`cot-bridge`, which comes with the QEMU emulator that Docker's default builder may lack. Remove it with
+`docker buildx rm cot-bridge`. CI runs the tests on both architectures, with ARM64 emulated. Tests that
+check timing are skipped there, because emulation is too slow for them.
 
 ## Drives
 
 Each drive has a video and the GPS track that was recorded with it. Switch between them at any time with
-the **Drive** list on the page. TAK clients follow along. `DRIVE` sets the one to start with:
+the **Drive** menu in the web interface. TAK clients follow along. `DRIVE` sets the one to start with:
 
 ```
-DRIVE=night_city docker compose up --build
+DRIVE=night_city docker compose up
 make run DRIVE=night_city
 ```
 
@@ -109,8 +132,8 @@ make run DRIVE=night_city
 | `highway` | Fast, hilly highway |
 
 Each video is 37 MB. With Docker, the first drive is downloaded before the bridge starts, and the others
-in the background. Without it, `make assets DRIVE=all` downloads them all. The page offers a drive once its
-video is there. The list is hidden when the bridge uses a webcam or your own recording.
+in the background. Without it, `make assets DRIVE=all` downloads them all. The menu offers a drive once
+its video is there. It is hidden when the bridge uses a webcam or your own recording.
 
 Selecting a drive also sets the camera angles, which were worked out from each recording. To add another
 of the 2019 one-minute recordings in comma2k19, give its name, the recording and a description:
@@ -178,14 +201,15 @@ deleted.
 
 In the camera view, yellow boxes are objects on the map and gray ones cannot be placed. Only the part
 of the picture between `detection.view_top` and `view_bottom` is searched, and the rest is darkened.
-The defaults suit the sample video: they skip the sky and the bonnet. On its first 30 seconds this
+The defaults suit the sample video: they skip the sky and the hood. On its first 30 seconds this
 cut CPU time by about 40% and still found 96% of the objects that a full search did.
 
 To use a webcam, set `detection.source` to its index, set `view_top` and `view_bottom` to 0 and 1, and
-describe how it is mounted under `camera`:
-direction, pitch, height and field of view. Positions are only as good as those numbers. To replay
-your own recording, set `detection.source` and `gps.gpx_path` to a video and a GPX track that start at
-the same moment. The GPX needs a time and an elevation for every point.
+describe how it is mounted under `camera`: direction, pitch, height and field of view. Positions are only
+as good as those numbers.
+
+To replay your own recording, set `detection.source` and `gps.gpx_path` to a video and a GPX track that
+start at the same moment. The GPX needs a time and an elevation for every point.
 
 ### How accurate are the positions?
 
@@ -213,8 +237,9 @@ small sample of 125 sightings. Slopes and suspension movement account for much o
 | `/healthz` | For container health checks: 200 while GPS fixes are arriving, otherwise 503 |
 | `/metrics` | For Prometheus: the same numbers as the metrics panel |
 
-There is no login: anyone who can open the page can watch the camera view and switch drives. Keep
-`web.host` at `127.0.0.1` unless you trust the network.
+The web interface has no authentication: anyone with access can watch the camera view and switch drives.
+It is therefore only reachable from the local machine by default. Change `web.host` only on a trusted
+network.
 
 ## Viewing in WinTAK or ATAK
 
@@ -230,7 +255,7 @@ machines and Wi-Fi.
    WinTAK has it by default, under the name `Default`. If it is missing, add it with the address `0`.
    Do not use `0.0.0.0`: WinTAK takes that for a multicast group and never opens the port.
 2. Allow WinTAK through Windows Firewall for inbound UDP.
-3. Start the bridge. With Docker Desktop on the same machine, `docker compose up --build` is enough.
+3. Start the bridge. With Docker Desktop on the same machine, `docker compose up` is enough.
    Without Docker, point the bridge at the Windows machine:
 
    ```

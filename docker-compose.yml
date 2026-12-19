@@ -1,9 +1,10 @@
-# The full demo: docker compose up --build
-# Choose another drive from data/drives.toml with DRIVE=night_city docker compose up --build
+# The full demo: docker compose up
+# Choose another drive from data/drives.toml with DRIVE=night_city docker compose up
+# Run your own changes with docker compose up --build
 name: cot-bridge
 
 x-bridge-image: &bridge-image
-  image: cot-bridge
+  image: ghcr.io/akannan05/cot-bridge:latest
   build: .
   read_only: true
   cap_drop: [ALL]
