@@ -7,10 +7,10 @@ name = "cot-bridge"
 version = "0.1.0"
 description = "Edge gateway that turns GPS positions and object detections into Cursor on Target events"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["pydantic>=2.8", "pydantic-settings>=2.4", "pyyaml>=6.0"]
 
 [project.optional-dependencies]
-dev = ["mypy>=1.11", "pytest>=8.3", "ruff>=0.6"]
+dev = ["mypy>=1.11", "pytest>=8.3", "ruff>=0.6", "types-pyyaml>=6.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["cotbridge"]
@@ -25,6 +25,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ASYNC", "DTZ", "ANN"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

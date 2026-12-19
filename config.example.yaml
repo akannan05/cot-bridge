@@ -1,0 +1,25 @@
+# Every value here is the default. Override any field with an environment variable:
+# COTBRIDGE_<SECTION>__<FIELD>, e.g. COTBRIDGE_GPS__RATE_HZ=5
+
+bridge:
+  uid: cotbridge-01
+  callsign: EDGE-1
+  stale_seconds: 60
+  heartbeat_seconds: 10     # repeat the last position if GPS goes quiet for this long
+
+gps:
+  gpx_path: data/ucla_walk.gpx
+  rate_hz: 1                # 1 to 10
+  geoid_separation_m: -35   # converts sea-level altitude to CoT's ellipsoid height
+
+detection:
+  stale_seconds: 15
+
+transport:
+  host: 239.2.3.1           # a multicast group, or a hostname/address for unicast
+  port: null                # null: 6969 for multicast, 4242 for unicast
+  ttl: 1                    # multicast hops; 1 stays on the local network
+  # Multicast only: local address of the interface to send from. Loopback keeps positions on this
+  # machine. Use your LAN address to reach other devices, or 0.0.0.0 to let the OS choose.
+  interface: 127.0.0.1
+  max_rate_hz: 10           # per uid
