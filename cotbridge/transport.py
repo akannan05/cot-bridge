@@ -5,12 +5,13 @@ import logging
 import socket
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime
 from ipaddress import IPv4Address
 from typing import Protocol, Self
 
 from cotbridge.cot import How, encode_delete, encode_track
+from cotbridge.metrics import Metrics
 from cotbridge.track import UNKNOWN_ACCURACY, Track
 
 log = logging.getLogger(__name__)
@@ -20,6 +21,14 @@ class Sender(Protocol):
     def send(self, datagram: bytes) -> bool:
         """Send one datagram without blocking. Return whether it was handed to the network."""
         ...
+
+
+class Listener(Protocol):
+    """Told about every event published, for local display."""
+
+    def on_track(self, track: Track, stale_seconds: float) -> None: ...
+
+    def on_delete(self, uid: str) -> None: ...
 
 
 class UdpSender:
@@ -104,28 +113,27 @@ class RateLimiter:
         self._next_slot.pop(uid, None)
 
 
-@dataclass(slots=True)
-class Stats:
-    sent: int = 0
-    dropped: int = 0
-    """Refused by the network stack."""
-    rate_limited: int = 0
-
-
 class Publisher:
-    """Encodes tracks and sends them."""
+    """Encodes tracks and sends them.
+
+    The listener hears about events even when the network refuses them, so the local map keeps
+    working while the link is down.
+    """
 
     def __init__(
         self,
         sender: Sender,
         *,
+        metrics: Metrics,
+        listener: Listener,
         max_rate_hz: float,
         self_stale_seconds: float,
         detection_stale_seconds: float,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.stats = Stats()
         self._sender = sender
+        self._metrics = metrics
+        self._listener = listener
         self._limiter = RateLimiter(max_rate_hz)
         self._self_stale = self_stale_seconds
         self._detection_stale = detection_stale_seconds
@@ -138,16 +146,18 @@ class Publisher:
         self._last_self = track
         # Recorded even if the send fails: the heartbeat reports lost GPS, not a lost network.
         self._last_self_at = self._monotonic()
-        self._publish(track, How.GPS, self._self_stale)
+        self._publish("self", track, How.GPS, self._self_stale)
 
     def publish_detection(self, track: Track) -> None:
         """Send a detected object."""
-        self._publish(track, How.DERIVED, self._detection_stale)
+        self._publish("detection", track, How.DERIVED, self._detection_stale)
 
     def delete(self, track: Track) -> None:
         """Tell viewers to remove ``track``. Never rate limited."""
         self._limiter.forget(track.uid)
-        self._send(encode_delete(track, at=datetime.now(UTC), stale_seconds=self._detection_stale))
+        self._listener.on_delete(track.uid)
+        event = encode_delete(track, at=datetime.now(UTC), stale_seconds=self._detection_stale)
+        self._send("delete", event)
 
     async def heartbeat(self, interval: float) -> None:
         """Keep the bridge's marker alive while no GPS fixes arrive. Runs until cancelled.
@@ -170,17 +180,24 @@ class Publisher:
                 speed=None,
                 remarks="GPS fix lost, last known position",
             )
-            self._send(encode_track(repeat, how=How.GPS, stale_seconds=self._self_stale))
+            self._listener.on_track(repeat, self._self_stale)
+            event = encode_track(repeat, how=How.GPS, stale_seconds=self._self_stale)
+            self._send("self", event)
             self._last_self_at = self._monotonic()
 
-    def _publish(self, track: Track, how: How, stale_seconds: float) -> None:
+    def _publish(self, kind: str, track: Track, how: How, stale_seconds: float) -> None:
         if not self._limiter.allow(track.uid, self._monotonic()):
-            self.stats.rate_limited += 1
+            self._metrics.dropped("rate_limit")
             return
-        self._send(encode_track(track, how=how, stale_seconds=stale_seconds))
+        self._listener.on_track(track, stale_seconds)
+        event = encode_track(track, how=how, stale_seconds=stale_seconds)
+        self._send(kind, event, observed_at=track.timestamp)
 
-    def _send(self, datagram: bytes) -> None:
-        if self._sender.send(datagram):
-            self.stats.sent += 1
-        else:
-            self.stats.dropped += 1
+    def _send(self, kind: str, event: bytes, observed_at: datetime | None = None) -> None:
+        if not self._sender.send(event):
+            self._metrics.dropped("network")
+            return
+        latency = None
+        if observed_at is not None:
+            latency = (datetime.now(UTC) - observed_at).total_seconds()
+        self._metrics.sent(kind, latency)

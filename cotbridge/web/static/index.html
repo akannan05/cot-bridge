@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoT Edge Bridge</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<style>
+  :root { --friend: #1f7fd1; --unknown: #f2c200; --ink: #16202a; --muted: #5b6875; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
+  #map { position: absolute; inset: 0; background: #dfe5ea; }
+  #panel {
+    position: absolute; z-index: 1000; top: 12px; right: 12px; width: 260px;
+    max-height: calc(100% - 60px); overflow: auto; box-sizing: border-box; padding: 12px 14px;
+    background: #fff; border-radius: 6px; box-shadow: 0 1px 6px rgb(0 0 0 / .35);
+  }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  #status { color: var(--muted); }
+  #status.down { color: #b3261e; font-weight: 600; }
+  label { display: block; margin: 8px 0; cursor: pointer; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { border-top: 1px solid #e3e8ec; padding: 7px 0; overflow-wrap: anywhere; }
+  li.stale, .marker.stale { opacity: .45; }
+  .name { font-weight: 600; }
+  .name::before {
+    content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px;
+    border-radius: 50%; background: var(--color);
+  }
+  .info { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .marker svg { display: block; overflow: visible; }
+  .leaflet-tooltip { font-weight: 600; padding: 1px 5px; }
+  @media (max-width: 600px) { #panel { width: auto; left: 12px; top: auto; bottom: 28px; max-height: 35%; } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<section id="panel">
+  <h1>CoT Edge Bridge</h1>
+  <div id="status" role="status">Connecting…</div>
+  <label><input type="checkbox" id="follow" checked> Follow the bridge</label>
+  <ul id="tracks"></ul>
+</section>
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+"use strict";
+
+const TRAIL_POINTS = 2000;
+const REMOVE_AFTER_STALE_MS = 30_000;
+
+const tracks = new Map(); // uid -> {marker, item, name, info, trail, staleAt, data}
+const statusLine = document.getElementById("status");
+const list = document.getElementById("tracks");
+const follow = document.getElementById("follow");
+
+const map = L.map("map", { zoomControl: true }).setView([34.0715, -118.4425], 17);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+map.on("dragstart", () => { follow.checked = false; });
+
+// CoT types are "a-<affiliation>-...". The bridge itself is a friend.
+const isFriend = (type) => type.startsWith("a-f");
+
+// Remarks and callsigns may come from outside, so they only ever reach the page as text nodes.
+function element(tag, className, text = "") {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function icon(track) {
+  const color = isFriend(track.type) ? "var(--friend)" : "var(--unknown)";
+  const arrow = track.course === null ? "" :
+    `<path d="M0 -17 L5 -9 L-5 -9 Z" fill="${color}" stroke="#fff" transform="rotate(${Number(track.course)})"/>`;
+  return L.divIcon({
+    className: "marker",
+    iconSize: [20, 20],
+    html: `<svg width="20" height="20" viewBox="-10 -10 20 20">${arrow}` +
+      `<circle r="7" fill="${color}" stroke="#fff" stroke-width="2"/></svg>`,
+  });
+}
+
+function describe(track) {
+  const parts = [`${track.lat.toFixed(5)}, ${track.lon.toFixed(5)}`];
+  if (track.speed !== null) parts.push(`${track.speed.toFixed(1)} m/s`);
+  if (track.course !== null) parts.push(`${Math.round(track.course)}°`);
+  if (track.ce !== null) parts.push(`±${track.ce.toFixed(0)} m`);
+  if (track.remarks) parts.push(track.remarks);
+  return parts.join(" · ");
+}
+
+function create(track) {
+  const item = element("li", "");
+  const name = element("div", "name");
+  const info = element("div", "info");
+  item.append(name, info);
+  list.append(item);
+  const friend = isFriend(track.type);
+  item.style.setProperty("--color", friend ? "var(--friend)" : "var(--unknown)");
+  const label = element("span", "");
+  const marker = L.marker([track.lat, track.lon], { icon: icon(track) })
+    .bindTooltip(label, { permanent: true, direction: "right", offset: [12, 0] })
+    .addTo(map);
+  const trail = friend ? L.polyline([], { color: "#1f7fd1", weight: 3, opacity: .6 }).addTo(map) : null;
+  return { item, name, info, label, marker, trail };
+}
+
+function update(track) {
+  let entry = tracks.get(track.uid);
+  if (!entry) tracks.set(track.uid, entry = create(track));
+  const position = [track.lat, track.lon];
+  entry.staleAt = performance.now() + track.stale_in * 1000;
+  entry.name.textContent = entry.label.textContent = track.callsign;
+  entry.info.textContent = describe(track);
+  entry.marker.setLatLng(position).setIcon(icon(track));
+  if (entry.trail) {
+    entry.trail.addLatLng(position);
+    const points = entry.trail.getLatLngs();
+    if (points.length > TRAIL_POINTS) entry.trail.setLatLngs(points.slice(-TRAIL_POINTS));
+    if (follow.checked) map.panTo(position, { animate: false });
+  }
+  markStale(entry);
+}
+
+function remove(uid) {
+  const entry = tracks.get(uid);
+  if (!entry) return;
+  entry.marker.remove();
+  entry.trail?.remove();
+  entry.item.remove();
+  tracks.delete(uid);
+}
+
+function markStale(entry) {
+  const stale = performance.now() > entry.staleAt;
+  entry.item.classList.toggle("stale", stale);
+  entry.marker.getElement()?.classList.toggle("stale", stale);
+}
+
+setInterval(() => {
+  for (const [uid, entry] of tracks) {
+    if (performance.now() > entry.staleAt + REMOVE_AFTER_STALE_MS) remove(uid);
+    else markStale(entry);
+  }
+}, 1000);
+
+function connect() {
+  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  let synced = false;
+  socket.onopen = () => {
+    statusLine.className = "";
+    statusLine.textContent = "Connected, waiting for tracks";
+  };
+  socket.onmessage = (event) => {
+    const messages = JSON.parse(event.data);
+    if (!synced) {
+      // The first batch is a full snapshot, so anything it lacks was deleted while we were away.
+      synced = true;
+      const current = new Set(messages.map((m) => m.uid));
+      for (const uid of [...tracks.keys()]) if (!current.has(uid)) remove(uid);
+    }
+    for (const message of messages) {
+      if (message.kind === "delete") remove(message.uid);
+      else update(message);
+    }
+    statusLine.textContent = `Live · ${tracks.size} track${tracks.size === 1 ? "" : "s"}`;
+  };
+  socket.onclose = () => {
+    statusLine.className = "down";
+    statusLine.textContent = "Disconnected, retrying…";
+    setTimeout(connect, 2000);
+  };
+}
+connect();
+</script>
+</body>
+</html>

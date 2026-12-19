@@ -81,6 +81,14 @@ class TransportConfig(_Section):
         return _MULTICAST_PORT if multicast else _UNICAST_PORT
 
 
+class WebConfig(_Section):
+    """Map, health and metrics server. There is no login, so it is local-only by default."""
+
+    enabled: bool = True
+    host: str = Field("127.0.0.1", min_length=1)
+    port: int = Field(8080, ge=1, le=65_535)
+
+
 class Config(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="COTBRIDGE_", env_nested_delimiter="__", extra="forbid", frozen=True
@@ -90,6 +98,7 @@ class Config(BaseSettings):
     gps: GpsConfig = GpsConfig()
     detection: DetectionConfig = DetectionConfig()
     transport: TransportConfig = TransportConfig()
+    web: WebConfig = WebConfig()
 
     @classmethod
     def settings_customise_sources(

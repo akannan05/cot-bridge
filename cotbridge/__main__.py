@@ -2,10 +2,10 @@
 
 import argparse
 import asyncio
-import logging
 import sys
 from pathlib import Path
 
+from cotbridge import logs
 from cotbridge.app import run_until_signalled
 from cotbridge.config import Config
 
@@ -14,7 +14,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="cotbridge", description="CoT edge bridge")
     parser.add_argument("--config", type=Path, help="YAML configuration file")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logs.configure()
     try:
         config = Config.load(args.config)
     except (OSError, ValueError) as error:

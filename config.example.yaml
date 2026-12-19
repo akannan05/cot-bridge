@@ -23,3 +23,8 @@ transport:
   # machine. Use your LAN address to reach other devices, or 0.0.0.0 to let the OS choose.
   interface: 127.0.0.1
   max_rate_hz: 10           # per uid
+
+web:
+  enabled: true
+  host: 127.0.0.1           # no login, so think before exposing it: 0.0.0.0 is every interface
+  port: 8080

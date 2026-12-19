@@ -52,6 +52,7 @@ def test_bridge_streams_a_moving_position_at_the_configured_rate() -> None:
             {
                 "gps": {"gpx_path": GPX, "rate_hz": 10},
                 "transport": {"port": receiver.getsockname()[1]},
+                "web": {"enabled": False},
             }
         )
 

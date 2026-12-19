@@ -4,8 +4,9 @@ from datetime import UTC, datetime
 
 import pytest
 
+from cotbridge.metrics import Metrics
 from cotbridge.track import TYPE_DETECTION, TYPE_SELF, Track
-from cotbridge.transport import Publisher, RateLimiter, Stats
+from cotbridge.transport import Publisher, RateLimiter
 
 SELF = Track(
     uid="cotbridge-01",
@@ -39,9 +40,27 @@ class FakeSender:
         return self.up
 
 
-def make_publisher(sender: FakeSender, max_rate_hz: float = 1.0) -> Publisher:
+class FakeListener:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def on_track(self, track: Track, stale_seconds: float) -> None:
+        self.calls.append(("track", track.uid))
+
+    def on_delete(self, uid: str) -> None:
+        self.calls.append(("delete", uid))
+
+
+def make_publisher(
+    sender: FakeSender,
+    max_rate_hz: float = 1.0,
+    metrics: Metrics | None = None,
+    listener: FakeListener | None = None,
+) -> Publisher:
     return Publisher(
         sender,
+        metrics=metrics or Metrics(),
+        listener=listener or FakeListener(),
         max_rate_hz=max_rate_hz,
         self_stale_seconds=60,
         detection_stale_seconds=15,
@@ -73,8 +92,8 @@ def test_rate_limiter_does_not_save_up_credit_while_idle() -> None:
 
 
 def test_detection_and_delete_events() -> None:
-    sender = FakeSender()
-    publisher = make_publisher(sender)
+    sender, metrics, listener = FakeSender(), Metrics(), FakeListener()
+    publisher = make_publisher(sender, metrics=metrics, listener=listener)
     publisher.publish_detection(DETECTION)
     publisher.publish_detection(DETECTION)  # rate limited
     publisher.delete(DETECTION)  # never rate limited
@@ -82,15 +101,16 @@ def test_detection_and_delete_events() -> None:
         ("a-u-G", "m-p"),
         ("t-x-d-d", "h-g-i-g-o"),
     ]
-    assert publisher.stats == Stats(sent=2, dropped=0, rate_limited=1)
+    assert metrics.totals() == {"sent": 2, "dropped_network": 0, "dropped_rate_limit": 1}
+    assert listener.calls == [("track", "det-1"), ("delete", "det-1")]
 
 
-def test_failed_sends_are_counted_as_drops() -> None:
-    sender = FakeSender()
+def test_failed_sends_are_counted_but_still_shown_locally() -> None:
+    sender, metrics, listener = FakeSender(), Metrics(), FakeListener()
     sender.up = False
-    publisher = make_publisher(sender)
-    publisher.publish_self(SELF)
-    assert publisher.stats == Stats(sent=0, dropped=1, rate_limited=0)
+    make_publisher(sender, metrics=metrics, listener=listener).publish_self(SELF)
+    assert metrics.totals() == {"sent": 0, "dropped_network": 1, "dropped_rate_limit": 0}
+    assert listener.calls == [("track", "cotbridge-01")]
 
 
 def _run_heartbeat(publisher: Publisher, seconds: float) -> None:
