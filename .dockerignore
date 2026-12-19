@@ -8,4 +8,5 @@
 !data/drives.toml
 !scripts
 !tests
+!netem
 **/__pycache__

@@ -1,4 +1,4 @@
-.PHONY: install assets lint test run build-multiarch
+.PHONY: install assets lint test run build-multiarch linktest
 
 install:  ## Create .venv and install the package with dev tools, at locked versions
 	uv sync --extra dev
@@ -11,7 +11,7 @@ assets:  ## Download the detection model and a drive's video. DRIVE=all download
 lint:
 	uv run --extra dev ruff check .
 	uv run --extra dev ruff format --check .
-	uv run --extra dev mypy --strict cotbridge
+	uv run --extra dev mypy --strict cotbridge netem
 
 test:
 	uv run --extra dev pytest -q
@@ -22,3 +22,8 @@ run: assets  ## Run the bridge. DRIVE is one of the names in data/drives.toml.
 build-multiarch:  ## Build for both architectures. The result stays in the build cache.
 	docker buildx inspect cot-bridge >/dev/null 2>&1 || docker buildx create --name cot-bridge
 	docker buildx build --builder cot-bridge --platform linux/amd64,linux/arm64 -t cot-bridge .
+
+PROFILE ?= good
+
+linktest:  ## Measure delivery over an emulated link for 5 minutes. PROFILE is good, degraded or bad.
+	DRIVE=$(DRIVE) uv run python -m netem.linktest --profile $(PROFILE)

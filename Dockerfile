@@ -20,6 +20,7 @@ COPY config.example.yaml ./
 COPY data data
 COPY scripts scripts
 COPY tests tests
+COPY netem netem
 ENTRYPOINT [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
 FROM python:3.12-slim-trixie

@@ -5,7 +5,7 @@ and streams them over UDP to TAK clients such as ATAK and WinTAK. It needs no ha
 replays real one-minute drives in and around San Francisco, with GPS and dashcam video that were
 recorded together.
 
-> Work in progress. Link emulation is still to come.
+> Work in progress. A demo recording is still to come.
 
 ## Quick start
 
@@ -93,6 +93,22 @@ uv run python scripts/add_drive.py my_drive "Chunk_2/b0c9d2329ad1606b|2018-11-03
 ```
 
 Prefer recordings from the car `b0c9d2329ad1606b`. The camera height was only measured for that one.
+
+## Link test
+
+`make linktest PROFILE=bad` replays a drive for 5 minutes over an emulated radio link, and compares what
+was sent with what arrived. It needs Docker. Loss and delay come from `tc netem`, so this is not a real
+radio. Results from one laptop, with the default drive:
+
+| Profile | One-way link | Delivered | Marker lag p50 / p95 | Time to clear p50 / p95 | Deleted markers that lingered |
+| --- | --- | --- | --- | --- | --- |
+| `good` | 0% loss, 20 ms | 100.0% | 56 / 62 ms | 0.02 / 0.02 s | 0% |
+| `degraded` | 5% loss, 150 ± 50 ms | 95.3% | 175 / 229 ms | 0.15 / 13.32 s | 5% |
+| `bad` | 20% loss, 500 ± 150 ms | 79.7% | 523 / 663 ms | 0.54 / 13.92 s | 22% |
+
+A marker lingers when its delete message is lost: it then stays on the map until it goes stale, up to 15
+seconds later. The figures assume a simple viewer. [results/linktest.md](results/linktest.md) has the
+details, and the profiles are in [netem/profiles.yaml](netem/profiles.yaml).
 
 ## Detection
 

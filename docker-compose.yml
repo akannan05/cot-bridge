@@ -36,5 +36,35 @@ services:
       start_period: 15s
     restart: unless-stopped
 
+  # The link test, started by `make linktest`: link-bridge -> relay (emulated radio link) -> viewer.
+  viewer:
+    <<: &link-image
+      image: cot-bridge-netem
+      build: netem
+      profiles: [linktest]
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: ["no-new-privileges:true"]
+    command: [view]
+
+  relay:
+    <<: *link-image
+    cap_add: [NET_ADMIN] # To shape its own network interface with tc.
+    command: [relay, --to, viewer, --profile, "${PROFILE:-good}"]
+    depends_on: [viewer]
+
+  link-bridge:
+    <<: *bridge-image
+    profiles: [linktest]
+    depends_on:
+      assets:
+        condition: service_completed_successfully
+      relay:
+        condition: service_started
+    environment:
+      COTBRIDGE_DRIVE: ${DRIVE:-sf_drive}
+      COTBRIDGE_TRANSPORT__HOST: relay
+    volumes: ["assets:/assets:ro"]
+
 volumes:
   assets:
