@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cot-bridge"
-version = "0.1.0"
+version = "1.0.0"
 description = "Edge gateway that turns GPS positions and object detections into Cursor on Target events"
 requires-python = ">=3.11"
 dependencies = [
