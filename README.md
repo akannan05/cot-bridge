@@ -5,36 +5,62 @@ and streams them over UDP to TAK clients such as ATAK and WinTAK. It needs no ha
 replays real one-minute drives in and around San Francisco, with GPS and dashcam video that were
 recorded together.
 
-> Work in progress. A demo recording is still to come.
+![The web page: a night drive, then a live switch to a busy street, with detected cars on the map](docs/demo.gif)
+
+- **Encoder and transport written from scratch**, without a TAK library: CoT XML, multicast and unicast
+  UDP, rate limits, and deletes that survive a lossy link.
+- **Camera to map**: YOLO11n finds vehicles and people, and each one is placed on the map using the
+  camera geometry, with an estimated error.
+- **Tested with WinTAK**, and on an emulated radio link with up to 20% loss. See [Results](#results).
+- **Runs in Docker** on amd64 and is ARM64-ready. CI tests both.
 
 ## Quick start
 
-With Docker:
+With Docker, about 7 minutes the first time, most of it downloads:
 
 ```
+git clone https://github.com/akannan05/cot-bridge.git
+cd cot-bridge
 docker compose up --build
 ```
 
-Or without it. This needs [uv](https://docs.astral.sh/uv/) and `make`.
+Open <http://127.0.0.1:8080/> to follow the vehicle and the cars around it. Pick another drive in the
+**Drive** list. The button on the left edge opens the metrics, and the one at the bottom right hides the
+camera view. The map tiles come from OpenStreetMap and need internet access.
+
+To see the same markers in a TAK client, go to [Viewing in WinTAK or ATAK](#viewing-in-wintak-or-atak).
+
+### Without Docker
+
+This needs [uv](https://docs.astral.sh/uv/) and `make`.
 
 ```
 make install
 make run
 ```
 
-The first run downloads the detection model and the sample video (48 MB).
-
-Open <http://127.0.0.1:8080/> to follow the vehicle and the cars around it. The button on
-the left edge slides the metrics drawer in and out, and the one at the bottom right does the same for
-the camera view. Background tiles come from
-OpenStreetMap and need internet access; everything else works offline.
-
-By default CoT goes to the standard TAK multicast group, `239.2.3.1:6969`, on the loopback
-interface only. Nothing leaves your machine until you change that. To see the events:
+CoT then goes to the standard TAK multicast group, `239.2.3.1:6969`, on the loopback interface only.
+Nothing leaves your machine until you change that. To see the events:
 
 ```
 sudo tcpdump -i lo -n -A udp port 6969
 ```
+
+## How it works
+
+```mermaid
+flowchart LR
+    gpx[GPX track] --> gps[GPS simulator] -- NMEA --> parse[NMEA parser] --> own[Own position]
+    video[Video or webcam] --> yolo[YOLO11n<br>ONNX Runtime] --> iou[IoU tracker] --> geo[Ground projection]
+    own --> geo
+    own --> pub[Publisher<br>rate limits, heartbeat, deletes]
+    geo --> pub
+    pub --> cot[CoT encoder] -- UDP --> tak[WinTAK / ATAK]
+    pub --> web[Web page<br>map, camera, metrics]
+```
+
+Everything runs in one asyncio process. Video decoding and detection have their own thread, and skip
+frames if they fall behind. The GPS track and the video replay on one clock, so they stay in step.
 
 ## Configuration
 
@@ -60,10 +86,8 @@ TAK_HOST=$(ip route show default | awk '{print $3}') docker compose up --build
 
 The image is multi-arch: `make build-multiarch` builds it for `linux/amd64` and `linux/arm64`. It
 creates a separate builder named `cot-bridge`, which comes with the QEMU emulator that Docker's default
-builder may lack. Remove it with `docker buildx rm cot-bridge`.
-
-CI runs the tests on both architectures, with ARM64 emulated by QEMU. Tests that check timing are
-skipped there, because emulation is too slow for them.
+builder may lack. Remove it with `docker buildx rm cot-bridge`. CI runs the tests on both, with ARM64
+emulated. Tests that check timing are skipped there, because emulation is too slow for them.
 
 ## Drives
 
@@ -97,11 +121,33 @@ uv run python scripts/add_drive.py my_drive "Chunk_2/b0c9d2329ad1606b|2018-11-03
 
 Prefer recordings from the car `b0c9d2329ad1606b`. The camera height was only measured for that one.
 
-## Link test
+## Results
+
+Measured on a laptop with an Intel Core Ultra 9 275HX, under WSL2, with other programs running.
+`make benchmark` repeats the first table on your machine. All runs are in
+[results/benchmark.json](results/benchmark.json).
+
+| On amd64 | Median of 3 runs |
+| --- | --- |
+| Video frame to CoT sent, p50 / p95 | 33 / 38 ms |
+| Detector, top speed | 30 fps (the video needs 20) |
+| CoT messages, top speed | 18,700 per second (the demo sends about 21) |
+| CPU use during the demo | 124% of one core |
+| Memory during the demo | 211 MB |
+
+| Docker image | Download | On disk |
+| --- | --- | --- |
+| amd64 | 167 MB | 479 MB |
+| arm64 | 140 MB | 399 MB |
+
+The arm64 image is built and tested in CI under QEMU emulation. It has not been run on real ARM hardware,
+so there are no speed figures for it. Emulation is no guide: the detector manages 0.2 fps under QEMU.
+
+### On a bad radio link
 
 `make linktest PROFILE=bad` replays a drive for 5 minutes over an emulated radio link, and compares what
 was sent with what arrived. It needs Docker. Loss and delay come from `tc netem`, so this is not a real
-radio. Results from one laptop, with the default drive:
+radio. With the default drive:
 
 | Profile | One-way link | Delivered | Marker lag p50 / p95 | Time to clear p50 / p95 | Deleted markers that lingered |
 | --- | --- | --- | --- | --- | --- |
@@ -157,15 +203,6 @@ The camera settings for the sample drive come from the recording itself:
 The 0.8° comes from comparing camera distances with the vehicle's radar for moving cars, which is a
 small sample of 125 sightings. Slopes and suspension movement account for much of it.
 
-### Known limits
-
-- The ground is assumed to be flat and level with the bridge. Positions are wrong on hills.
-- Objects beyond 40 m are ignored, because a dashcam is too low to judge longer distances.
-- Objects are not placed while they are cut off by the edge of the searched area.
-- Objects are followed by box overlap alone. One that is hidden for over a second comes back as a new
-  object, so a row of parked cars produces many short-lived markers.
-- A drive repeats every minute, so the vehicle jumps back to the start.
-
 ## Endpoints
 
 | Path | Purpose |
@@ -176,7 +213,8 @@ small sample of 125 sightings. Slopes and suspension movement account for much o
 | `/healthz` | For container health checks: 200 while GPS fixes are arriving, otherwise 503 |
 | `/metrics` | For Prometheus: the same numbers as the metrics panel |
 
-There is no login: anyone who can open the page can watch the camera view and switch drives. Keep `web.host` at `127.0.0.1` unless you trust the network.
+There is no login: anyone who can open the page can watch the camera view and switch drives. Keep
+`web.host` at `127.0.0.1` unless you trust the network.
 
 ## Viewing in WinTAK or ATAK
 
@@ -234,11 +272,23 @@ the bridge in WSL2, `127.0.0.1` inside WSL2 is a different machine, unless WSL u
 - Check the clock on the viewing device. Events expire 60 seconds after they are sent, so a device
   whose clock is ahead by more than that treats them as already stale.
 
+## Limitations
+
+- The inputs are recordings, and the radio link is emulated. No real GPS receiver or radio was used.
+- The ground is assumed to be flat and level with the bridge. Positions are wrong on hills.
+- Objects beyond 40 m are ignored, because a dashcam is too low to judge longer distances.
+- Objects are not placed while they are cut off by the edge of the searched area.
+- Objects are followed by box overlap alone. One that is hidden for over a second comes back as a new
+  object, so a row of parked cars produces many short-lived markers.
+- A drive repeats every minute, so the vehicle jumps back to the start.
+
 ## Development
 
 ```
-make lint    # ruff and mypy --strict
+make lint       # ruff and mypy --strict
 make test
+make linktest   # 5 minutes on an emulated link. PROFILE is good, degraded or bad
+make benchmark
 ```
 
 ## Credits

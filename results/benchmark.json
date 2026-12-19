@@ -1,0 +1,75 @@
+{
+  "machine": "Laptop, Intel Core Ultra 9 275HX, WSL2, with other programs running",
+  "amd64": [
+    {
+      "architecture": "x86_64",
+      "detector_max_fps": 30.3,
+      "max_messages_per_second": 18695,
+      "demo": {
+        "cpu_percent_of_one_core": 134.6,
+        "memory_mb": 211,
+        "messages_per_second": 20.7,
+        "detector_fps": 20.0,
+        "detection_to_send_ms": {
+          "p50": 35.0,
+          "p95": 40.4
+        }
+      }
+    },
+    {
+      "architecture": "x86_64",
+      "detector_max_fps": 29.7,
+      "max_messages_per_second": 16520,
+      "demo": {
+        "cpu_percent_of_one_core": 122.3,
+        "memory_mb": 211,
+        "messages_per_second": 21.3,
+        "detector_fps": 20.0,
+        "detection_to_send_ms": {
+          "p50": 32.4,
+          "p95": 36.8
+        }
+      }
+    },
+    {
+      "architecture": "x86_64",
+      "detector_max_fps": 33.2,
+      "max_messages_per_second": 19432,
+      "demo": {
+        "cpu_percent_of_one_core": 124.2,
+        "memory_mb": 211,
+        "messages_per_second": 21.3,
+        "detector_fps": 20.0,
+        "detection_to_send_ms": {
+          "p50": 32.8,
+          "p95": 37.7
+        }
+      }
+    }
+  ],
+  "arm64_emulated_by_qemu": {
+    "architecture": "aarch64",
+    "detector_max_fps": 0.2,
+    "max_messages_per_second": 775,
+    "demo": {
+      "cpu_percent_of_one_core": 199.9,
+      "memory_mb": 348,
+      "messages_per_second": 5.0,
+      "detector_fps": 0.1,
+      "detection_to_send_ms": {
+        "p50": null,
+        "p95": null
+      }
+    }
+  },
+  "image_mb": {
+    "amd64": {
+      "download": 167,
+      "on_disk": 479
+    },
+    "arm64": {
+      "download": 140,
+      "on_disk": 399
+    }
+  }
+}

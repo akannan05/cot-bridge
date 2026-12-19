@@ -1,4 +1,4 @@
-.PHONY: install assets lint test run build-multiarch linktest
+.PHONY: install assets lint test run build-multiarch linktest benchmark
 
 install:  ## Create .venv and install the package with dev tools, at locked versions
 	uv sync --extra dev
@@ -27,3 +27,8 @@ PROFILE ?= good
 
 linktest:  ## Measure delivery over an emulated link for 5 minutes. PROFILE is good, degraded or bad.
 	DRIVE=$(DRIVE) uv run python -m netem.linktest --profile $(PROFILE)
+
+benchmark:  ## Measure how fast the bridge runs on this machine, inside the Docker image.
+	docker compose build -q bridge
+	docker compose run --rm -v ./scripts/benchmark.py:/app/scripts/benchmark.py:ro \
+		--entrypoint python bridge scripts/benchmark.py
