@@ -1,10 +1,10 @@
-"""HTTP server: ``/`` (map), ``/ws`` (track feed), ``/healthz`` and ``/metrics``."""
+"""HTTP server: ``/`` (the page), its WebSocket feeds, ``/healthz`` and ``/metrics``."""
 
 import asyncio
 import contextlib
 import logging
 import socket
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST
 
 from cotbridge.metrics import Metrics
-from cotbridge.web.feed import Feed, Subscription
+from cotbridge.web.feed import Feed, Subscription, VideoFeed
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +24,9 @@ _STATIC = Path(__file__).parent / "static"
 _STATUS_INTERVAL_S = 1.0
 
 
-def create_app(feed: Feed, metrics: Metrics, *, gps_timeout: float) -> FastAPI:
+def create_app(
+    feed: Feed, metrics: Metrics, *, gps_timeout: float, video: VideoFeed | None = None
+) -> FastAPI:
     """Build the web app. GPS is unhealthy after ``gps_timeout`` seconds without a fix."""
     # The interactive API docs load scripts from a CDN, and there is no API to explore.
     app = FastAPI(title="cot-bridge", docs_url=None, redoc_url=None, openapi_url=None)
@@ -33,7 +35,11 @@ def create_app(feed: Feed, metrics: Metrics, *, gps_timeout: float) -> FastAPI:
     def status() -> dict[str, Any]:
         stats = metrics.snapshot()
         age = stats["gps_fix_age_seconds"]
-        return {"healthy": age is not None and age < gps_timeout, **stats}
+        return {
+            "healthy": age is not None and age < gps_timeout,
+            "video": video is not None,
+            **stats,
+        }
 
     @app.get("/")
     async def index() -> FileResponse:
@@ -55,24 +61,53 @@ def create_app(feed: Feed, metrics: Metrics, *, gps_timeout: float) -> FastAPI:
 
     @app.websocket("/ws")
     async def tracks(websocket: WebSocket) -> None:
-        # Browsers let any website open a WebSocket to localhost. Without this check, a page in
-        # another tab could read live positions.
-        origin = websocket.headers.get("origin")
-        if origin is not None and urlsplit(origin).netloc != websocket.headers.get("host"):
-            log.warning("refused cross-origin WebSocket", extra={"origin": origin})
-            await websocket.close(code=1008)
-            return
-        await websocket.accept()
-        with feed.subscribe() as subscription:
-            try:
-                async with asyncio.TaskGroup() as tasks:
-                    tasks.create_task(_send_changes(websocket, subscription))
-                    tasks.create_task(_send_status(websocket, status))
-                    tasks.create_task(_wait_for_disconnect(websocket))
-            except* WebSocketDisconnect:
-                pass
+        if await _accept(websocket):
+            with feed.subscribe() as subscription:
+                await _run_until_disconnect(
+                    websocket,
+                    _send_changes(websocket, subscription),
+                    _send_status(websocket, status),
+                )
+
+    if video is not None:
+
+        @app.websocket("/ws/video")
+        async def frames(websocket: WebSocket) -> None:
+            if await _accept(websocket):
+                with video.watch() as queue:
+                    await _run_until_disconnect(websocket, _send_frames(websocket, queue))
 
     return app
+
+
+async def _accept(websocket: WebSocket) -> bool:
+    """Accept a connection from our own page, and refuse any other website.
+
+    Browsers let any website open a WebSocket to localhost. Without this check, a page in another
+    tab could read live positions and video.
+    """
+    origin = websocket.headers.get("origin")
+    if origin is not None and urlsplit(origin).netloc != websocket.headers.get("host"):
+        log.warning("refused cross-origin WebSocket", extra={"origin": origin})
+        await websocket.close(code=1008)
+        return False
+    await websocket.accept()
+    return True
+
+
+async def _run_until_disconnect(websocket: WebSocket, *senders: Coroutine[Any, Any, None]) -> None:
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            for sender in senders:
+                tasks.create_task(sender)
+            tasks.create_task(_wait_for_disconnect(websocket))
+    except* WebSocketDisconnect:
+        pass
+
+
+async def _send_frames(websocket: WebSocket, queue: asyncio.Queue[bytes]) -> None:
+    while True:
+        await websocket.send_bytes(await queue.get())
 
 
 async def _send_changes(websocket: WebSocket, subscription: Subscription) -> None:

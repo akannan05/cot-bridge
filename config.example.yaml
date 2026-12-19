@@ -32,7 +32,11 @@ detection:
   labels: [person, bicycle, car, motorcycle, bus, truck]
   confidence: 0.4
   nms_iou: 0.45             # overlap above which two boxes are the same object
-  threads: 4                # CPU threads for inference
+  threads: 2                # CPU threads for inference
+  # Part of the image to search, as fractions of its height. This leaves out the sky and the bonnet
+  # in the sample video, which saves about 40% of the CPU time. Use 0 and 1 for the whole image.
+  view_top: 0.3
+  view_bottom: 0.8
   min_hits: 3               # sightings needed before an object is reported
   track_iou: 0.3            # overlap needed to follow an object between frames
   lost_after_seconds: 1     # then the marker is deleted
@@ -51,3 +55,4 @@ web:
   enabled: true
   host: 127.0.0.1           # no login, so think before exposing it: 0.0.0.0 is every interface
   port: 8080
+  video: true               # offer the camera view; costs nothing while nobody is watching

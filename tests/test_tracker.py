@@ -1,7 +1,7 @@
 import pytest
 
-from cotbridge.inputs.detector import Box, Detection
 from cotbridge.tracker import IouTracker, iou
+from cotbridge.vision import Box, Detection
 
 
 def seen_at(x: float, label: str = "person", confidence: float = 0.8) -> Detection:

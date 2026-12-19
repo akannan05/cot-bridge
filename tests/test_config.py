@@ -48,6 +48,7 @@ def test_port_defaults_follow_the_address_type(host: str, port: int | None, expe
         {"transport": {"port": 0}},
         {"camera": {"hfov_deg": 180}},
         {"detection": {"confidence": 0}},
+        {"detection": {"view_top": 0.8, "view_bottom": 0.8}},
     ],
     ids=str,
 )

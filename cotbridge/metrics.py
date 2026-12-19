@@ -100,6 +100,11 @@ class Metrics:
                 f"Video frames processed per second, averaged over {_RATE_WINDOW_S} s",
                 registry=self.registry,
             ).set_function(self._frames.rate)
+        self.detector_failures = Counter(
+            "cotbridge_detector_failures",
+            "Times the camera or detector stopped and had to be restarted",
+            registry=self.registry,
+        )
 
         # Create the series now, so that they read 0 rather than being absent.
         for kind in ("self", "detection", "delete"):
@@ -148,8 +153,12 @@ class Metrics:
             },
             "sent": _counts(self._sent, "kind"),
             "dropped": _counts(self._dropped, "reason"),
-            "nmea_errors": int(self.registry.get_sample_value("cotbridge_nmea_errors_total") or 0),
+            "nmea_errors": self._total("cotbridge_nmea_errors_total"),
+            "detector_failures": self._total("cotbridge_detector_failures_total"),
         }
+
+    def _total(self, name: str) -> int:
+        return int(self.registry.get_sample_value(name) or 0)
 
     def render(self) -> bytes:
         """Render the Prometheus text format."""

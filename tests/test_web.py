@@ -15,7 +15,7 @@ from cotbridge.app import run
 from cotbridge.config import Config
 from cotbridge.metrics import Metrics
 from cotbridge.track import TYPE_DETECTION, Track
-from cotbridge.web.feed import Feed, Subscription
+from cotbridge.web.feed import Feed, Subscription, VideoFeed
 from cotbridge.web.server import WebServer, create_app
 
 GPX = Path(__file__).parent.parent / "data" / "sf_drive.gpx"
@@ -71,6 +71,16 @@ def test_slow_client_gets_only_the_latest_state() -> None:
     assert messages[1] == {"kind": "delete", "uid": "det-2"}
 
 
+def test_slow_video_viewer_gets_only_the_newest_frame() -> None:
+    video = VideoFeed()
+    assert not video.has_viewers
+    with video.watch() as queue:
+        for number in range(10):
+            video.publish(bytes([number]))
+        assert queue.qsize() == 1
+        assert queue.get_nowait() == b"\x09"
+
+
 def make_client(feed: Feed, metrics: Metrics) -> TestClient:
     return TestClient(create_app(feed, metrics, gps_timeout=10))
 
@@ -102,7 +112,8 @@ def test_websocket_checks_origin_and_releases_clients() -> None:
     # Uses the real server: Starlette's test client cancels handlers instead of letting them end.
     feed = Feed()
     feed.on_track(TRACK, 60)
-    server = WebServer(create_app(feed, Metrics(), gps_timeout=10), "127.0.0.1", 0)
+    video = VideoFeed()
+    server = WebServer(create_app(feed, Metrics(), gps_timeout=10, video=video), "127.0.0.1", 0)
     address = f"127.0.0.1:{server.port}"
 
     async def main() -> None:
@@ -113,10 +124,17 @@ def test_websocket_checks_origin_and_releases_clients() -> None:
             assert second["healthy"] is False  # no GPS fix yet
             assert second["sent"] == {"self": 0, "detection": 0, "delete": 0}
             assert feed.client_count == 1
-        with pytest.raises(websockets.InvalidStatus):
-            await websockets.connect(f"ws://{address}/ws", origin="http://evil.example")
+        async with websockets.connect(f"ws://{address}/ws/video") as client:
+            await asyncio.sleep(0.05)
+            assert video.has_viewers
+            video.publish(b"frame")
+            assert await client.recv() == b"frame"
+        for path in ("/ws", "/ws/video"):
+            with pytest.raises(websockets.InvalidStatus):
+                await websockets.connect(f"ws://{address}{path}", origin="http://evil.example")
         await asyncio.sleep(0.1)
         assert feed.client_count == 0
+        assert not video.has_viewers
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from cotbridge.inputs.detector import (
-    Detection,
     Detector,
     Image,
     Schedule,
@@ -16,6 +15,7 @@ from cotbridge.inputs.detector import (
     letterbox,
     non_max_suppression,
 )
+from cotbridge.vision import Detection
 
 ROOT = Path(__file__).parent.parent
 MODEL = ROOT / "models" / "yolo11n.onnx"
@@ -150,7 +150,7 @@ class SlowDetector(Detector):
     """Takes 0.3 s per frame. The video has 20 frames per second."""
 
     def __init__(self) -> None:
-        pass
+        self._view = (0.0, 1.0)
 
     def detect(self, image: Image) -> list[Detection]:
         time.sleep(0.3)
@@ -181,3 +181,17 @@ def test_slow_detector_skips_frames_instead_of_falling_behind() -> None:
     started, frame_shown = asyncio.run(main())
     assert started > 1.2
     assert frame_shown / 20 == pytest.approx(started, abs=0.1)
+
+
+@needs_assets
+def test_searching_part_of_the_image_gives_boxes_in_full_image_coordinates() -> None:
+    with Video(str(VIDEO)) as video:
+        image, _ = video.read(skip=405)
+    part = Detector(MODEL, labels=["car"], confidence=0.6, iou=0.45, threads=2, view=(0.3, 0.8))
+    assert part.searched_rows(874) == (262, 699)
+    (whole_car,), (part_car,) = (
+        [d.box for d in detector.detect(image) if d.box.right - d.box.left > 200]
+        for detector in (make_detector(0.6), part)
+    )
+    for edge in ("left", "top", "right", "bottom"):
+        assert getattr(part_car, edge) == pytest.approx(getattr(whole_car, edge), abs=8)

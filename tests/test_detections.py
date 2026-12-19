@@ -6,12 +6,12 @@ import pytest
 
 from cotbridge.detections import DetectionStage
 from cotbridge.geo import Camera, distance_and_bearing
-from cotbridge.inputs.detector import Box, Detection, FrameResult
 from cotbridge.metrics import Metrics
 from cotbridge.position import Pose
 from cotbridge.track import TYPE_SELF, Track
 from cotbridge.tracker import IouTracker
 from cotbridge.transport import Publisher
+from cotbridge.vision import Box, Detection, FrameResult
 from cotbridge.web.feed import Feed
 
 START = datetime(2026, 12, 19, tzinfo=UTC)
@@ -62,7 +62,13 @@ def make_stage(sender: FakeSender) -> DetectionStage:
 
 
 def frame(seconds: float, *detections: Detection) -> FrameResult:
-    return FrameResult(START + timedelta(seconds=seconds), 200, 200, list(detections))
+    return FrameResult(
+        timestamp=START + timedelta(seconds=seconds),
+        width=200,
+        height=200,
+        searched_to=190,
+        detections=list(detections),
+    )
 
 
 def test_detection_becomes_a_marker_in_the_right_place() -> None:
@@ -135,7 +141,7 @@ def test_a_jump_in_the_video_starts_afresh() -> None:
 
 
 @pytest.mark.parametrize(
-    "box", [Box(0, 60, 20, 100), Box(180, 60, 200, 100), Box(90, 160, 110, 200)], ids=str
+    "box", [Box(0, 60, 20, 100), Box(180, 60, 200, 100), Box(90, 160, 110, 190)], ids=str
 )
 def test_objects_cut_off_by_the_image_edge_are_not_placed(box: Box) -> None:
     sender = FakeSender()
@@ -152,3 +158,9 @@ def test_marker_is_deleted_when_an_object_in_view_can_no_longer_be_placed() -> N
     assert [e.get("type") for e in sender.events] == ["a-u-G", "t-x-d-d"]
     stage.process(frame(1.2, PERSON), OWN)  # and it can come back
     assert sender.events[-1].get("uid") == sender.events[0].get("uid")
+
+
+def test_sightings_say_which_objects_are_on_the_map() -> None:
+    cut_off = Detection(Box(0, 60, 20, 100), "car", 0.9)
+    sightings = make_stage(FakeSender()).process(frame(0, PERSON, cut_off), OWN)
+    assert [(s.name, s.placed) for s in sightings] == [("person-1", True), ("car-2", False)]

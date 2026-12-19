@@ -6,7 +6,6 @@ import logging
 import math
 from collections.abc import AsyncGenerator, Collection
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Self
@@ -16,6 +15,8 @@ import numpy as np
 import onnxruntime as ort
 from numpy.typing import NDArray
 
+from cotbridge.vision import Box, Detection, FrameResult, label_group
+
 log = logging.getLogger(__name__)
 
 Image = NDArray[np.uint8]
@@ -23,52 +24,31 @@ Floats = NDArray[np.float32]
 
 _INPUT_SIZE: Final = 640
 _STRIDE: Final = 32
+_DECODER_THREADS: Final = 2
 _PADDING_GRAY: Final = 114  # The value YOLO was trained with.
 
-# The small model wavers between these for a single vehicle, so NMS and tracking treat them alike.
-_SAME_OBJECT: Final = {"truck": "car", "bus": "car"}
-
-
-@dataclass(frozen=True, slots=True)
-class Box:
-    """Pixel rectangle. Origin is the top left of the image, y points down."""
-
-    left: float
-    top: float
-    right: float
-    bottom: float
-
-
-@dataclass(frozen=True, slots=True)
-class Detection:
-    box: Box
-    label: str
-    confidence: float
-
-
-@dataclass(frozen=True, slots=True)
-class FrameResult:
-    """What was seen in one frame, and when the frame was taken."""
-
-    timestamp: datetime
-    width: int
-    height: int
-    detections: list[Detection]
-    scene_changed: bool = False
-    """The video jumped, so nothing from earlier frames is still relevant."""
-
-
-def label_group(label: str) -> str:
-    """Return the name shared by labels that may describe the same physical object."""
-    return _SAME_OBJECT.get(label, label)
+# Frames are small. Splitting a resize over every core costs more than it saves.
+cv2.setNumThreads(1)
 
 
 class Detector:
     """YOLO11 (or v8) detection model exported to ONNX without built-in NMS."""
 
     def __init__(
-        self, model: Path, *, labels: Collection[str], confidence: float, iou: float, threads: int
+        self,
+        model: Path,
+        *,
+        labels: Collection[str],
+        confidence: float,
+        iou: float,
+        threads: int,
+        view: tuple[float, float] = (0.0, 1.0),
     ) -> None:
+        """Load the model.
+
+        ``view`` is the part of the image to search, as top and bottom fractions of its height.
+        Leaving out sky and the vehicle's own bonnet saves time without losing resolution.
+        """
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         # Without this, idle workers busy-wait between frames and burn CPU for nothing.
@@ -91,9 +71,17 @@ class Detector:
         self._group_ids = {i: groups.index(label_group(name)) for i, name in names.items()}
         self._confidence = confidence
         self._iou = iou
+        self._view = view
+
+    def searched_rows(self, height: int) -> tuple[int, int]:
+        """Return the first row searched in an image, and the row after the last."""
+        top, bottom = self._view
+        return int(height * top), max(int(height * top) + 1, round(height * bottom))
 
     def detect(self, image: Image) -> list[Detection]:
         """Find objects in a BGR image."""
+        first_row, end_row = self.searched_rows(image.shape[0])
+        image = image[first_row:end_row]
         tensor, scale, pad_x, pad_y = letterbox(image)
         output = np.asarray(self._session.run(None, {self._input: tensor})[0])[0]  # (84, anchors)
 
@@ -120,6 +108,7 @@ class Detector:
         boxes = (boxes - [pad_x, pad_y, pad_x, pad_y]) / scale
         rows, columns = image.shape[:2]
         boxes = boxes.clip(0, [columns, rows, columns, rows]).astype(np.float32)
+        boxes[:, [1, 3]] += first_row
 
         groups = np.array([self._group_ids[int(i)] for i in class_ids])
         return [
@@ -207,6 +196,10 @@ class Video:
         # that decoding counts towards latency.
         return np.asarray(image, dtype=np.uint8), datetime.now(UTC) if self.is_live else requested
 
+    @property
+    def is_open(self) -> bool:
+        return bool(self._capture.isOpened())
+
     def rewind(self) -> None:
         # Reopening works for every format. Raw streams cannot seek.
         self._capture.release()
@@ -216,7 +209,13 @@ class Video:
         self._capture.release()
 
     def _open(self) -> cv2.VideoCapture:
-        capture = cv2.VideoCapture(int(self._source) if self.is_live else self._source)
+        if self.is_live:
+            capture = cv2.VideoCapture(int(self._source))
+        else:
+            # By default FFmpeg starts a thread per core, which wastes CPU on a video this size.
+            capture = cv2.VideoCapture(
+                self._source, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, _DECODER_THREADS]
+            )
         if not capture.isOpened():
             raise ValueError(f"cannot open video source {self._source!r}")
         if self.is_live:
@@ -268,20 +267,28 @@ class Schedule:
 
 async def detect_frames(
     video: Video, detector: Detector, *, start: float, period: float
-) -> AsyncGenerator[FrameResult, None]:
-    """Yield results forever. Decoding and inference run in a worker thread.
+) -> AsyncGenerator[tuple[FrameResult, Image], None]:
+    """Yield results, with their images, forever. Decoding and inference run in a worker thread.
 
     A file plays in real time from ``start``, on the event loop's clock, and begins again every
     ``period`` seconds. If inference cannot keep up, frames are skipped, as they would be with a
     camera, so that results never lag further and further behind.
     """
 
-    def process(rewind: bool, skip: int) -> FrameResult:
+    def process(rewind: bool, skip: int) -> tuple[FrameResult, Image]:
         if rewind:
             video.rewind()
         image, timestamp = video.read(skip)
         rows, columns = image.shape[:2]
-        return FrameResult(timestamp, columns, rows, detector.detect(image), rewind)
+        result = FrameResult(
+            timestamp=timestamp,
+            width=columns,
+            height=rows,
+            searched_to=detector.searched_rows(rows)[1],
+            detections=detector.detect(image),
+            scene_changed=rewind,
+        )
+        return result, image
 
     loop = asyncio.get_running_loop()
     schedule = Schedule(start=start, period=period, fps=video.fps)

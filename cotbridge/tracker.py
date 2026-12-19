@@ -9,7 +9,7 @@ import itertools
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from cotbridge.inputs.detector import Box, Detection, label_group
+from cotbridge.vision import Box, Detection, label_group
 
 
 @dataclass(slots=True)

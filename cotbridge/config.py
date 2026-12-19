@@ -85,7 +85,11 @@ class DetectionConfig(_Section):
     labels: tuple[str, ...] = ("person", "bicycle", "car", "motorcycle", "bus", "truck")
     confidence: float = Field(0.4, gt=0.0, le=1.0)
     nms_iou: float = Field(0.45, gt=0.0, le=1.0)
-    threads: int = Field(4, ge=1, le=64)
+    threads: int = Field(2, ge=1, le=64)
+    view_top: float = Field(0.3, ge=0.0, lt=1.0)
+    view_bottom: float = Field(0.8, gt=0.0, le=1.0)
+    """Part of the image to search, as fractions of its height. The defaults leave out the sky and
+    the bonnet in the sample video, which saves about 40% of the CPU time."""
     min_hits: int = Field(3, ge=1)
     """Sightings needed before an object is reported."""
     track_iou: float = Field(0.3, gt=0.0, le=1.0)
@@ -98,6 +102,12 @@ class DetectionConfig(_Section):
     @classmethod
     def _accept_bare_index(cls, value: object) -> object:
         return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
+
+    @model_validator(mode="after")
+    def _view_is_not_empty(self) -> Self:
+        if self.view_top >= self.view_bottom:
+            raise ValueError("view_top must be less than view_bottom")
+        return self
 
 
 class TransportConfig(_Section):
@@ -128,6 +138,8 @@ class WebConfig(_Section):
     enabled: bool = True
     host: str = Field("127.0.0.1", min_length=1)
     port: int = Field(8080, ge=1, le=65_535)
+    video: bool = True
+    """Offer the camera view. Frames are only encoded while someone is watching."""
 
 
 class Config(BaseSettings):

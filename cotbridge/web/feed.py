@@ -109,3 +109,30 @@ def _message(uid: str, live: _Live | None, now: float) -> dict[str, Any]:
 
 def _known(value: float) -> float | None:
     return None if value == UNKNOWN_ACCURACY else value
+
+
+class VideoFeed:
+    """Passes encoded frames to viewers. Each viewer holds only the newest unread frame."""
+
+    def __init__(self) -> None:
+        self._viewers: set[asyncio.Queue[bytes]] = set()
+
+    @property
+    def has_viewers(self) -> bool:
+        """Check this first: without viewers there is no need to encode anything."""
+        return bool(self._viewers)
+
+    def publish(self, frame: bytes) -> None:
+        for queue in self._viewers:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(frame)
+
+    @contextmanager
+    def watch(self) -> Iterator[asyncio.Queue[bytes]]:
+        queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1)
+        self._viewers.add(queue)
+        try:
+            yield queue
+        finally:
+            self._viewers.discard(queue)
