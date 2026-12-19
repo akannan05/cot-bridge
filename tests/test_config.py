@@ -46,6 +46,8 @@ def test_port_defaults_follow_the_address_type(host: str, port: int | None, expe
         {"bridge": {"stale_seconds": 10, "heartbeat_seconds": 10}},
         {"transport": {"interface": "eth0"}},
         {"transport": {"port": 0}},
+        {"camera": {"hfov_deg": 180}},
+        {"detection": {"confidence": 0}},
     ],
     ids=str,
 )
@@ -65,3 +67,7 @@ def test_files_that_are_not_mappings_are_rejected(tmp_path: Path, content: str) 
 def test_missing_file_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         Config.load(tmp_path / "absent.yaml")
+
+
+def test_webcam_index_may_be_written_as_a_number() -> None:
+    assert Config.model_validate({"detection": {"source": 0}}).detection.source == "0"

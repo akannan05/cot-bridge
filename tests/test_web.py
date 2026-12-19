@@ -132,6 +132,7 @@ def test_whole_bridge_serves_the_map_and_stops_with_a_client_connected() -> None
             "gps": {"gpx_path": GPX, "rate_hz": 10},
             "transport": {"host": "127.0.0.1", "port": 9},
             "web": {"port": port},
+            "detection": {"enabled": False},
         }
     )
 

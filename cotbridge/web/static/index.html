@@ -111,13 +111,13 @@
       <tr><th>Positions</th><td data-stat="sent-self">–</td></tr>
       <tr><th>Detections</th><td data-stat="sent-detection">–</td></tr>
       <tr><th>Deletes (lost tracks)</th><td data-stat="sent-delete">–</td></tr>
+      <tr><th>Skipped to save bandwidth</th><td data-stat="dropped-rate_limit">–</td></tr>
     </tbody>
   </table>
   <h3>Problems</h3>
   <table>
     <tbody>
       <tr><th>Dropped by the network</th><td data-stat="dropped-network">–</td></tr>
-      <tr><th>Held back by the rate limit</th><td data-stat="dropped-rate_limit">–</td></tr>
       <tr><th>Bad NMEA sentences</th><td data-stat="nmea">–</td></tr>
     </tbody>
   </table>
@@ -138,7 +138,7 @@ const statusLine = document.getElementById("status");
 const list = document.getElementById("tracks");
 const follow = document.getElementById("follow");
 
-const map = L.map("map", { zoomControl: true }).setView([34.0715, -118.4425], 17);
+const map = L.map("map", { zoomControl: true }).setView([34.0723, -118.4422], 19);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',

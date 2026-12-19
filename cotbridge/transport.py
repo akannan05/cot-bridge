@@ -126,7 +126,8 @@ class Publisher:
         *,
         metrics: Metrics,
         listener: Listener,
-        max_rate_hz: float,
+        self_rate_hz: float,
+        detection_rate_hz: float,
         self_stale_seconds: float,
         detection_stale_seconds: float,
         monotonic: Callable[[], float] = time.monotonic,
@@ -134,7 +135,8 @@ class Publisher:
         self._sender = sender
         self._metrics = metrics
         self._listener = listener
-        self._limiter = RateLimiter(max_rate_hz)
+        self._self_limiter = RateLimiter(self_rate_hz)
+        self._detection_limiter = RateLimiter(detection_rate_hz)
         self._self_stale = self_stale_seconds
         self._detection_stale = detection_stale_seconds
         self._monotonic = monotonic
@@ -146,15 +148,17 @@ class Publisher:
         self._last_self = track
         # Recorded even if the send fails: the heartbeat reports lost GPS, not a lost network.
         self._last_self_at = self._monotonic()
-        self._publish("self", track, How.GPS, self._self_stale)
+        if self._allow(self._self_limiter, track):
+            self._publish("self", track, How.GPS, self._self_stale)
 
     def publish_detection(self, track: Track) -> None:
         """Send a detected object."""
-        self._publish("detection", track, How.DERIVED, self._detection_stale)
+        if self._allow(self._detection_limiter, track):
+            self._publish("detection", track, How.DERIVED, self._detection_stale)
 
     def delete(self, track: Track) -> None:
-        """Tell viewers to remove ``track``. Never rate limited."""
-        self._limiter.forget(track.uid)
+        """Tell viewers to remove a detected object. Never rate limited."""
+        self._detection_limiter.forget(track.uid)
         self._listener.on_delete(track.uid)
         event = encode_delete(track, at=datetime.now(UTC), stale_seconds=self._detection_stale)
         self._send("delete", event)
@@ -185,10 +189,13 @@ class Publisher:
             self._send("self", event)
             self._last_self_at = self._monotonic()
 
+    def _allow(self, limiter: RateLimiter, track: Track) -> bool:
+        if limiter.allow(track.uid, self._monotonic()):
+            return True
+        self._metrics.dropped("rate_limit")
+        return False
+
     def _publish(self, kind: str, track: Track, how: How, stale_seconds: float) -> None:
-        if not self._limiter.allow(track.uid, self._monotonic()):
-            self._metrics.dropped("rate_limit")
-            return
         self._listener.on_track(track, stale_seconds)
         event = encode_track(track, how=how, stale_seconds=stale_seconds)
         self._send(kind, event, observed_at=track.timestamp)

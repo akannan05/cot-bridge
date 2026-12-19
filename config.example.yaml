@@ -6,14 +6,35 @@ bridge:
   callsign: EDGE-1
   stale_seconds: 60
   heartbeat_seconds: 10     # repeat the last position if GPS goes quiet for this long
+  max_rate_hz: 10           # skip updates that arrive faster than this
 
 gps:
   gpx_path: data/ucla_walk.gpx
   rate_hz: 1                # 1 to 10
   geoid_separation_m: -35   # converts sea-level altitude to CoT's ellipsoid height
 
+# The camera sits at the bridge's position. Pitch, height and field of view were estimated from the
+# sample video. The heading is arbitrary, as that video was not filmed at UCLA.
+camera:
+  heading_deg: 180          # clockwise from true north
+  pitch_deg: 31             # below the horizon
+  height_m: 10
+  hfov_deg: 40              # horizontal field of view
+  max_range_m: 100          # ignore anything farther away
+
 detection:
+  enabled: true
+  source: data/sample.mp4   # a video file, or a webcam index such as 0
+  model_path: models/yolo11n.onnx
+  labels: [person, bicycle, car, motorcycle, bus, truck]
+  confidence: 0.4
+  nms_iou: 0.45             # overlap above which two boxes are the same object
+  threads: 2                # CPU threads for inference
+  min_hits: 3               # sightings needed before an object is reported
+  track_iou: 0.3            # overlap needed to follow an object between frames
+  lost_after_seconds: 1     # then the marker is deleted
   stale_seconds: 15
+  max_rate_hz: 2            # per object; below the video frame rate, to save bandwidth
 
 transport:
   host: 239.2.3.1           # a multicast group, or a hostname/address for unicast
@@ -22,7 +43,6 @@ transport:
   # Multicast only: local address of the interface to send from. Loopback keeps positions on this
   # machine. Use your LAN address to reach other devices, or 0.0.0.0 to let the OS choose.
   interface: 127.0.0.1
-  max_rate_hz: 10           # per uid
 
 web:
   enabled: true

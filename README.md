@@ -1,10 +1,10 @@
 # CoT Edge Bridge
 
-An edge gateway that turns GPS positions into Cursor on Target (CoT) events and streams them over
-UDP to TAK clients such as ATAK and WinTAK. It needs no hardware: the GPS receiver is simulated by
-replaying a walk around the UCLA campus.
+An edge gateway that turns GPS positions and camera detections into Cursor on Target (CoT) events
+and streams them over UDP to TAK clients such as ATAK and WinTAK. It needs no hardware: the GPS
+receiver is simulated by replaying a walk around the UCLA campus, and the camera by a video file.
 
-> Work in progress. Object detection, Docker images and link emulation are still to come.
+> Work in progress. Docker images and link emulation are still to come.
 
 ## Quick start
 
@@ -14,6 +14,8 @@ Needs [uv](https://docs.astral.sh/uv/) and `make`.
 make install
 make run
 ```
+
+The first run downloads the detection model and a sample video (17 MB).
 
 Open <http://127.0.0.1:8080/> to watch the marker walk the route. The button on
 the left edge slides the metrics drawer in and out. Background tiles come from
@@ -34,6 +36,26 @@ be overridden with an environment variable named `COTBRIDGE_<SECTION>__<FIELD>`:
 ```
 COTBRIDGE_GPS__RATE_HZ=5 make run
 ```
+
+## Detection
+
+YOLO11n runs on the CPU through ONNX Runtime. Objects are followed from frame to frame, projected
+onto the ground and sent as unknown-ground (`a-u-G`) markers. When one leaves the view, its marker is
+deleted.
+
+To use a webcam, set `detection.source` to its index, and describe how it is mounted under `camera`:
+heading, pitch, height and field of view. Positions are only as good as those numbers.
+
+Known limits:
+
+- The ground is assumed to be flat and level with the bridge. Hills and upper floors give wrong
+  positions, and so do objects whose feet are out of frame.
+- The sample video was not filmed at UCLA. Detections in it are placed around the simulated walker, so
+  they show the mechanism rather than real events there. Its camera geometry is an estimate.
+- The small model struggles with steep views. In the sample it takes a car seen from above for a
+  cell phone for a few seconds, so that car is picked up late.
+- Objects are followed by box overlap alone. One that is hidden for over a second comes back as a new
+  object.
 
 ## Endpoints
 
@@ -112,5 +134,10 @@ make test
   © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the
   [ODbL](https://opendatacommons.org/licenses/odbl/). Elevations are from the USGS National
   Elevation Dataset.
+- The sample video is `person-bicycle-car-detection.mp4` from Intel's
+  [sample-videos](https://github.com/intel-iot-devkit/sample-videos), under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is downloaded, not included.
+- The detection model is [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO11n, under
+  **AGPL-3.0**. It is also downloaded, not included. See [models/README.md](models/README.md).
 - The map uses [Leaflet](https://leafletjs.com/) 1.9.4, bundled under its
   [BSD 2-Clause licence](cotbridge/web/static/vendor/leaflet/LICENSE).

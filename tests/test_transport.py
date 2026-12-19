@@ -61,7 +61,8 @@ def make_publisher(
         sender,
         metrics=metrics or Metrics(),
         listener=listener or FakeListener(),
-        max_rate_hz=max_rate_hz,
+        self_rate_hz=max_rate_hz,
+        detection_rate_hz=max_rate_hz,
         self_stale_seconds=60,
         detection_stale_seconds=15,
     )

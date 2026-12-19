@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 Seconds = Annotated[float, Field(ge=0.1, le=86_400)]
+RateHz = Annotated[float, Field(gt=0.0, le=100.0)]
 
 _MULTICAST_PORT = 6969
 _UNICAST_PORT = 4242
@@ -29,6 +30,7 @@ class BridgeConfig(_Section):
     callsign: str = Field("EDGE-1", min_length=1)
     stale_seconds: Seconds = 60.0
     heartbeat_seconds: Seconds = 10.0
+    max_rate_hz: RateHz = 10.0
 
     @field_validator("uid")
     @classmethod
@@ -53,8 +55,43 @@ class GpsConfig(_Section):
     """Ellipsoid-to-sea-level offset. About -35 m in Los Angeles."""
 
 
+class CameraConfig(_Section):
+    """How the camera is mounted, at the bridge's position.
+
+    The pitch, height and field of view were estimated from the sample video: they give the people
+    in it a height of 1.75 m. The heading is arbitrary, as that video was not filmed at UCLA.
+    """
+
+    heading_deg: float = Field(180.0, ge=0.0, lt=360.0)
+    pitch_deg: float = Field(31.0, ge=0.0, le=90.0)
+    height_m: float = Field(10.0, gt=0.0, le=1000.0)
+    hfov_deg: float = Field(40.0, ge=5.0, le=160.0)
+    max_range_m: float = Field(100.0, gt=0.0)
+
+
 class DetectionConfig(_Section):
+    """Object detector and tracker."""
+
+    enabled: bool = True
+    source: str = Field("data/sample.mp4", min_length=1)
+    """A video file, or a webcam index such as ``"0"``."""
+    model_path: Path = Path("models/yolo11n.onnx")
+    labels: tuple[str, ...] = ("person", "bicycle", "car", "motorcycle", "bus", "truck")
+    confidence: float = Field(0.4, gt=0.0, le=1.0)
+    nms_iou: float = Field(0.45, gt=0.0, le=1.0)
+    threads: int = Field(2, ge=1, le=64)
+    min_hits: int = Field(3, ge=1)
+    """Sightings needed before an object is reported."""
+    track_iou: float = Field(0.3, gt=0.0, le=1.0)
+    lost_after_seconds: Seconds = 1.0
     stale_seconds: Seconds = 15.0
+    max_rate_hz: RateHz = 2.0
+    """Per object. Lower than the video frame rate, to save bandwidth."""
+
+    @field_validator("source", mode="before")
+    @classmethod
+    def _accept_bare_index(cls, value: object) -> object:
+        return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
 
 
 class TransportConfig(_Section):
@@ -67,8 +104,6 @@ class TransportConfig(_Section):
     interface: IPv4Address = IPv4Address("127.0.0.1")
     """Local address to multicast from. Loopback by default, so positions stay on this machine
     until that is changed on purpose. ``0.0.0.0`` lets the OS choose."""
-    max_rate_hz: float = Field(10.0, gt=0.0, le=100.0)
-    """Per uid."""
 
     @property
     def effective_port(self) -> int:
@@ -96,6 +131,7 @@ class Config(BaseSettings):
 
     bridge: BridgeConfig = BridgeConfig()
     gps: GpsConfig = GpsConfig()
+    camera: CameraConfig = CameraConfig()
     detection: DetectionConfig = DetectionConfig()
     transport: TransportConfig = TransportConfig()
     web: WebConfig = WebConfig()

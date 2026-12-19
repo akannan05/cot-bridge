@@ -1,7 +1,10 @@
-.PHONY: install lint test run
+.PHONY: install assets lint test run
 
 install:  ## Create .venv and install the package with dev tools, at locked versions
 	uv sync --extra dev
+
+assets:  ## Download the detection model and sample video
+	uv run python scripts/fetch_assets.py
 
 lint:
 	uv run --extra dev ruff check .
@@ -11,5 +14,5 @@ lint:
 test:
 	uv run --extra dev pytest -q
 
-run:
+run: assets
 	uv run python -m cotbridge --config config.example.yaml

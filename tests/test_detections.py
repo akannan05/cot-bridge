@@ -1,0 +1,114 @@
+import xml.etree.ElementTree as ET
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from cotbridge.detections import DetectionStage
+from cotbridge.geo import Camera, distance_and_bearing
+from cotbridge.inputs.detector import Box, Detection, FrameResult
+from cotbridge.metrics import Metrics
+from cotbridge.track import TYPE_SELF, Track
+from cotbridge.tracker import IouTracker
+from cotbridge.transport import Publisher
+from cotbridge.web.feed import Feed
+
+START = datetime(2026, 12, 19, tzinfo=UTC)
+OWN = Track(
+    uid="cotbridge-01",
+    callsign="EDGE-1",
+    cot_type=TYPE_SELF,
+    lat=34.0723,
+    lon=-118.4422,
+    hae=100,
+    ce=5,
+    le=10,
+    timestamp=START,
+)
+# Bottom centre at the middle of a 200 x 200 image.
+PERSON = Detection(Box(90, 60, 110, 100), "person", 0.87)
+
+
+class FakeSender:
+    def __init__(self) -> None:
+        self.events: list[ET.Element] = []
+
+    def send(self, datagram: bytes) -> bool:
+        self.events.append(ET.fromstring(datagram))
+        return True
+
+
+def make_stage(sender: FakeSender) -> DetectionStage:
+    return DetectionStage(
+        IouTracker(min_iou=0.3, min_hits=1, lost_after=1.0),
+        Camera(heading_deg=90, pitch_deg=45, height_m=10, hfov_deg=90, max_range_m=100),
+        Publisher(
+            sender,
+            metrics=Metrics(),
+            listener=Feed(),
+            self_rate_hz=100,
+            detection_rate_hz=100,
+            self_stale_seconds=60,
+            detection_stale_seconds=15,
+        ),
+        uid_prefix="cotbridge-01.ab12",
+    )
+
+
+def frame(seconds: float, *detections: Detection) -> FrameResult:
+    return FrameResult(START + timedelta(seconds=seconds), 200, 200, list(detections))
+
+
+def test_detection_becomes_a_marker_in_the_right_place() -> None:
+    sender = FakeSender()
+    make_stage(sender).process(frame(0, PERSON), OWN)
+    (event,) = sender.events
+    assert (event.get("type"), event.get("how")) == ("a-u-G", "m-p")
+    assert event.get("uid") == "cotbridge-01.ab12.1"
+    assert event.findtext("detail/remarks") == "person 0.87"
+    contact, point = event.find("detail/contact"), event.find("point")
+    assert contact is not None
+    assert point is not None
+    assert contact.get("callsign") == "person-1"
+    # The camera looks east, and the centre of its view is 10 m away.
+    there = float(point.attrib["lat"]), float(point.attrib["lon"])
+    distance, bearing = distance_and_bearing(OWN.lat, OWN.lon, *there)
+    assert distance == pytest.approx(10, abs=0.05)
+    assert bearing == pytest.approx(90, abs=0.2)
+    assert 5 < float(point.attrib["ce"]) < 6  # a little worse than the bridge's own 5 m
+
+
+def test_lost_object_is_deleted_once() -> None:
+    sender = FakeSender()
+    stage = make_stage(sender)
+    stage.process(frame(0, PERSON), OWN)
+    stage.process(frame(0.5), OWN)
+    stage.process(frame(2), None)  # even if the position is unknown by then
+    stage.process(frame(3), OWN)
+    assert [e.get("type") for e in sender.events] == ["a-u-G", "t-x-d-d"]
+    link = sender.events[1].find("detail/link")
+    assert link is not None
+    assert link.get("uid") == sender.events[0].get("uid")
+
+
+def test_nothing_is_published_without_a_position() -> None:
+    sender = FakeSender()
+    stage = make_stage(sender)
+    stage.process(frame(0, PERSON), None)
+    stage.process(frame(5), None)  # lost, but no viewer ever knew about it
+    assert sender.events == []
+
+
+def test_objects_above_the_horizon_are_not_published() -> None:
+    sender = FakeSender()
+    in_the_sky = Detection(Box(90, -20, 110, 0), "person", 0.9)
+    make_stage(sender).process(frame(0, in_the_sky), OWN)
+    assert sender.events == []
+
+
+def test_closing_removes_all_markers() -> None:
+    sender = FakeSender()
+    stage = make_stage(sender)
+    stage.process(frame(0, PERSON, Detection(Box(10, 60, 30, 100), "person", 0.9)), OWN)
+    stage.close()
+    stage.close()
+    assert [e.get("type") for e in sender.events] == ["a-u-G"] * 2 + ["t-x-d-d"] * 2

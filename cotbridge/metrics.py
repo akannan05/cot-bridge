@@ -47,8 +47,11 @@ class Metrics:
     Uses its own registry rather than the global one, so instances (and tests) are independent.
     """
 
-    def __init__(self, monotonic: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self, monotonic: Callable[[], float] = time.monotonic, *, has_detector: bool = False
+    ) -> None:
         self._monotonic = monotonic
+        self._frames = RateMeter(monotonic) if has_detector else None
         self._started_at = monotonic()
         self._last_fix_at: float | None = None
         self._recent_latency: dict[str, deque[float]] = {
@@ -91,6 +94,13 @@ class Metrics:
             registry=self.registry,
         ).set_function(lambda: float("nan") if self.fix_age is None else self.fix_age)
 
+        if self._frames is not None:
+            Gauge(
+                "cotbridge_detector_fps",
+                f"Video frames processed per second, averaged over {_RATE_WINDOW_S} s",
+                registry=self.registry,
+            ).set_function(self._frames.rate)
+
         # Create the series now, so that they read 0 rather than being absent.
         for kind in ("self", "detection", "delete"):
             self._sent.labels(kind)
@@ -104,6 +114,15 @@ class Metrics:
 
     def fix_received(self) -> None:
         self._last_fix_at = self._monotonic()
+
+    @property
+    def detector_fps(self) -> float | None:
+        """Frames processed per second, or ``None`` if there is no detector."""
+        return None if self._frames is None else self._frames.rate()
+
+    def frame_processed(self) -> None:
+        if self._frames is not None:
+            self._frames.tick()
 
     def sent(self, kind: str, latency: float | None = None) -> None:
         self._sent.labels(kind).inc()
@@ -122,7 +141,7 @@ class Metrics:
         return {
             "uptime_seconds": self._monotonic() - self._started_at,
             "gps_fix_age_seconds": self.fix_age,
-            "detector_fps": None,  # No detector stage yet.
+            "detector_fps": self.detector_fps,
             "send_rate_hz": self._rate.rate(),
             "latency_seconds": {
                 kind: _percentiles(samples) for kind, samples in self._recent_latency.items()
