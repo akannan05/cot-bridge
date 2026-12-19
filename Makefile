@@ -1,4 +1,4 @@
-.PHONY: install assets lint test run
+.PHONY: install assets lint test run build-multiarch
 
 install:  ## Create .venv and install the package with dev tools, at locked versions
 	uv sync --extra dev
@@ -16,3 +16,7 @@ test:
 
 run: assets
 	uv run python -m cotbridge --config config.example.yaml
+
+build-multiarch:  ## Build for both architectures. The result stays in the build cache.
+	docker buildx inspect cot-bridge >/dev/null 2>&1 || docker buildx create --name cot-bridge
+	docker buildx build --builder cot-bridge --platform linux/amd64,linux/arm64 -t cot-bridge .

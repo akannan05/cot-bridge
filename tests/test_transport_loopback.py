@@ -46,6 +46,7 @@ def test_send_failure_is_reported_not_raised() -> None:
     assert asyncio.run(send()) is False
 
 
+@pytest.mark.realtime
 def test_bridge_streams_a_moving_position_at_the_configured_rate() -> None:
     with _receiver("239.2.3.1") as receiver:
         config = Config.model_validate(

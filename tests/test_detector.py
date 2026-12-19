@@ -157,6 +157,7 @@ class SlowDetector(Detector):
         return []
 
 
+@pytest.mark.realtime
 @needs_assets
 def test_slow_detector_skips_frames_instead_of_falling_behind() -> None:
     async def main() -> tuple[float, int]:

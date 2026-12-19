@@ -46,3 +46,4 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 addopts = "--strict-markers --strict-config"
 filterwarnings = ["error"]
+markers = ["realtime: checks timing, so it needs a machine that runs at normal speed"]

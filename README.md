@@ -5,11 +5,17 @@ and streams them over UDP to TAK clients such as ATAK and WinTAK. It needs no ha
 replays a real one-minute drive through San Francisco, with GPS and dashcam video that were recorded
 together.
 
-> Work in progress. Docker images and link emulation are still to come.
+> Work in progress. Link emulation is still to come.
 
 ## Quick start
 
-Needs [uv](https://docs.astral.sh/uv/) and `make`.
+With Docker:
+
+```
+docker compose up --build
+```
+
+Or without it. This needs [uv](https://docs.astral.sh/uv/) and `make`.
 
 ```
 make install
@@ -38,6 +44,26 @@ be overridden with an environment variable named `COTBRIDGE_<SECTION>__<FIELD>`:
 ```
 COTBRIDGE_GPS__RATE_HZ=10 make run
 ```
+
+## Docker
+
+`docker compose up --build` downloads the model and video into a volume, starts the bridge, and serves
+the page at <http://127.0.0.1:8080/>. Use `WEB_PORT=8081 docker compose up` if that port is taken.
+
+CoT goes to UDP port 4242 on the computer running Docker, where a TAK client can pick it up. To send it
+elsewhere, set `TAK_HOST` to an address. If Docker Engine runs inside WSL2, without Docker Desktop,
+"the computer" is the WSL machine. To reach WinTAK on Windows from there:
+
+```
+TAK_HOST=$(ip route show default | awk '{print $3}') docker compose up --build
+```
+
+The image is multi-arch: `make build-multiarch` builds it for `linux/amd64` and `linux/arm64`. It
+creates a separate builder named `cot-bridge`, which comes with the QEMU emulator that Docker's default
+builder may lack. Remove it with `docker buildx rm cot-bridge`.
+
+CI runs the tests on both architectures, with ARM64 emulated by QEMU. Tests that check timing are
+skipped there, because emulation is too slow for them.
 
 ## Detection
 
@@ -95,17 +121,20 @@ There is no login, and the camera view is live video. Keep `web.host` at `127.0.
 
 ## Viewing in WinTAK or ATAK
 
-> These steps have not been tested against a real TAK client yet. Menu names vary by version.
+> Tested with WinTAK-CIV and the Docker demo, using Docker Desktop on Windows. The ATAK steps have not
+> been tested yet. Menu names vary by version.
 
 Both use unicast to UDP port 4242, which is more dependable than multicast across virtual
 machines and Wi-Fi.
 
 ### WinTAK
 
-1. In WinTAK's network settings, check that there is an enabled **input** for UDP port `4242`,
-   and add one if not.
+1. In WinTAK's preferences, open **Manage Inputs** and check that `udp://0:4242` is listed and ticked.
+   WinTAK has it by default, under the name `Default`. If it is missing, add it with the address `0`.
+   Do not use `0.0.0.0`: WinTAK takes that for a multicast group and never opens the port.
 2. Allow WinTAK through Windows Firewall for inbound UDP.
-3. Start the bridge, pointing it at the Windows machine:
+3. Start the bridge. With Docker Desktop on the same machine, `docker compose up --build` is enough.
+   Without Docker, point the bridge at the Windows machine:
 
    ```
    COTBRIDGE_TRANSPORT__HOST=<windows-address> make run
@@ -118,7 +147,7 @@ machines and Wi-Fi.
    COTBRIDGE_TRANSPORT__HOST=$(ip route show default | awk '{print $3}') make run
    ```
 
-4. Find `EDGE-1` in the contacts list and pan to it.
+4. Go to `37.721, -122.472` and look for `EDGE-1`.
 
 ### ATAK in the Android emulator
 

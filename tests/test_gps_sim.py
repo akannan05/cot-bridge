@@ -99,6 +99,7 @@ async def _collect(seconds: float, rate_hz: float) -> int:
     return count
 
 
+@pytest.mark.realtime
 def test_replay_runs_at_the_configured_rate() -> None:
     # Epochs at 0, 0.1, ... 1.0 s, two sentences each. Allow one epoch of scheduling slack.
     assert 20 <= asyncio.run(_collect(1.05, rate_hz=10)) <= 22

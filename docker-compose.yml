@@ -1,0 +1,38 @@
+# The full demo: docker compose up --build
+name: cot-bridge
+
+x-bridge-image: &bridge-image
+  image: cot-bridge
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # Downloads the model and the sample video once, into a volume.
+  assets:
+    <<: *bridge-image
+    entrypoint: [python, scripts/fetch_assets.py, --dir, /assets]
+    command: []
+    volumes: ["assets:/assets"]
+
+  bridge:
+    <<: *bridge-image
+    depends_on:
+      assets:
+        condition: service_completed_successfully
+    environment:
+      # A TAK client on this computer, listening on UDP port 4242. It is fine if there is none.
+      COTBRIDGE_TRANSPORT__HOST: ${TAK_HOST:-host.docker.internal}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+    volumes: ["assets:/assets:ro"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  assets:

@@ -1,0 +1,10 @@
+# Only what the Dockerfile needs. Local settings and the large assets stay out of the build.
+*
+!pyproject.toml
+!uv.lock
+!config.example.yaml
+!cotbridge
+!data/*.gpx
+!scripts
+!tests
+**/__pycache__

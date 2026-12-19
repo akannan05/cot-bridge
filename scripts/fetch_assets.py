@@ -4,6 +4,7 @@ Uses only the standard library. Each file is pinned by SHA-256, so a changed or 
 download is rejected rather than used.
 """
 
+import argparse
 import hashlib
 import sys
 import urllib.request
@@ -22,13 +23,13 @@ class Asset(NamedTuple):
 
 ASSETS = [
     Asset(
-        ROOT / "models" / "yolo11n.onnx",
+        Path("models/yolo11n.onnx"),
         "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.onnx",
         "634279b40c07c6391472c51ad45b81ebc48706a9a1fe72dd3396322acd0c053b",
         "AGPL-3.0, Ultralytics",
     ),
     Asset(
-        ROOT / "data" / "sf_drive.hevc",
+        Path("data/sf_drive.hevc"),
         "https://raw.githubusercontent.com/commaai/comma2k19/"
         "4c7f1a6e1957745beadc1def0e7225f559b09a2a/Example_1/"
         "b0c9d2329ad1606b%7C2018-08-02--08-34-47/40/video.hevc",
@@ -38,18 +39,20 @@ ASSETS = [
 ]
 
 
-def fetch(asset: Asset) -> None:
-    name = asset.path.relative_to(ROOT)
-    if asset.path.exists() and _digest(asset.path.read_bytes()) == asset.sha256:
+def fetch(asset: Asset, directory: Path) -> None:
+    name = asset.path
+    path = directory / asset.path
+    if path.exists() and _digest(path.read_bytes()) == asset.sha256:
         print(f"{name}: already present")
         return
     content = _download(asset.url, str(name))
     if _digest(content) != asset.sha256:
         raise ValueError(f"{name}: checksum mismatch, not saved")
     # Rename into place, so that an interrupted run cannot leave half a file behind.
-    partial = asset.path.with_suffix(".part")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".part")
     partial.write_bytes(content)
-    partial.replace(asset.path)
+    partial.replace(path)
     print(f"{name}: downloaded {len(content) / 1e6:.1f} MB ({asset.licence})")
 
 
@@ -71,8 +74,11 @@ def _digest(content: bytes) -> str:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Download the detection model and sample video")
+    parser.add_argument("--dir", type=Path, default=ROOT, help="where to put models/ and data/")
+    directory = parser.parse_args().dir
     try:
         for asset in ASSETS:
-            fetch(asset)
+            fetch(asset, directory)
     except (OSError, ValueError) as error:
         sys.exit(f"fetch failed: {error}")

@@ -142,6 +142,7 @@ def test_websocket_checks_origin_and_releases_clients() -> None:
     asyncio.run(main())
 
 
+@pytest.mark.realtime
 def test_whole_bridge_serves_the_map_and_stops_with_a_client_connected() -> None:
     with socket.create_server(("127.0.0.1", 0)) as probe:
         port = probe.getsockname()[1]

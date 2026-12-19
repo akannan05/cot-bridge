@@ -26,6 +26,7 @@ needs_assets = pytest.mark.skipif(
 )
 
 
+@pytest.mark.realtime
 @needs_assets
 def test_a_broken_camera_does_not_stop_gps_and_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[tuple[float, str]] = []
