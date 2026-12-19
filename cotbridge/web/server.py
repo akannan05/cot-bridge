@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import json
 import logging
 import socket
 from collections.abc import Callable, Coroutine, Iterator
@@ -15,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST
 
+from cotbridge.drives import DriveSwitch
 from cotbridge.metrics import Metrics
 from cotbridge.web.feed import Feed, Subscription, VideoFeed
 
@@ -25,7 +27,12 @@ _STATUS_INTERVAL_S = 1.0
 
 
 def create_app(
-    feed: Feed, metrics: Metrics, *, gps_timeout: float, video: VideoFeed | None = None
+    feed: Feed,
+    metrics: Metrics,
+    *,
+    gps_timeout: float,
+    video: VideoFeed | None = None,
+    drives: DriveSwitch | None = None,
 ) -> FastAPI:
     """Build the web app. GPS is unhealthy after ``gps_timeout`` seconds without a fix."""
     # The interactive API docs load scripts from a CDN, and there is no API to explore.
@@ -38,8 +45,18 @@ def create_app(
         return {
             "healthy": age is not None and age < gps_timeout,
             "video": video is not None,
+            "drives": None if drives is None else drives.status(),
             **stats,
         }
+
+    def choose_drive(message: str) -> None:
+        """Handle ``{"drive": name}``, the only thing that the page sends."""
+        try:
+            name = json.loads(message)["drive"]
+        except (ValueError, TypeError, KeyError, RecursionError):
+            name = None
+        if drives is None or not drives.choose(name):
+            log.warning("refused a request from the page")
 
     @app.get("/")
     async def index() -> FileResponse:
@@ -67,6 +84,7 @@ def create_app(
                     websocket,
                     _send_changes(websocket, subscription),
                     _send_status(websocket, status),
+                    on_message=choose_drive,
                 )
 
     if video is not None:
@@ -95,12 +113,16 @@ async def _accept(websocket: WebSocket) -> bool:
     return True
 
 
-async def _run_until_disconnect(websocket: WebSocket, *senders: Coroutine[Any, Any, None]) -> None:
+async def _run_until_disconnect(
+    websocket: WebSocket,
+    *senders: Coroutine[Any, Any, None],
+    on_message: Callable[[str], None] = lambda _: None,
+) -> None:
     try:
         async with asyncio.TaskGroup() as tasks:
             for sender in senders:
                 tasks.create_task(sender)
-            tasks.create_task(_wait_for_disconnect(websocket))
+            tasks.create_task(_receive(websocket, on_message))
     except* WebSocketDisconnect:
         pass
 
@@ -122,10 +144,10 @@ async def _send_status(websocket: WebSocket, status: Callable[[], dict[str, Any]
         await asyncio.sleep(_STATUS_INTERVAL_S)
 
 
-async def _wait_for_disconnect(websocket: WebSocket) -> None:
-    """Notice a client leaving even while there is nothing to send it."""
+async def _receive(websocket: WebSocket, on_message: Callable[[str], None]) -> None:
+    """Pass on messages. This also notices a client leaving while there is nothing to send it."""
     while True:
-        await websocket.receive_text()
+        on_message(await websocket.receive_text())
 
 
 class WebServer:

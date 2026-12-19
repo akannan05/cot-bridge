@@ -67,7 +67,8 @@ skipped there, because emulation is too slow for them.
 
 ## Drives
 
-Each drive has a video and the GPS track that was recorded with it. Choose one with `DRIVE`:
+Each drive has a video and the GPS track that was recorded with it. Switch between them at any time with
+the **Drive** list on the page. TAK clients follow along. `DRIVE` sets the one to start with:
 
 ```
 DRIVE=night_city docker compose up --build
@@ -83,7 +84,9 @@ make run DRIVE=night_city
 | `night_city` | City at night. Cars far from street lights are often missed |
 | `highway` | Fast, hilly highway |
 
-The video is downloaded the first time (37 MB each). `make assets DRIVE=all` downloads them all.
+Each video is 37 MB. With Docker, the first drive is downloaded before the bridge starts, and the others
+in the background. Without it, `make assets DRIVE=all` downloads them all. The page offers a drive once its
+video is there. The list is hidden when the bridge uses a webcam or your own recording.
 
 Selecting a drive also sets the camera angles, which were worked out from each recording. To add another
 of the 2019 one-minute recordings in comma2k19, give its name, the recording and a description:
@@ -173,7 +176,7 @@ small sample of 125 sightings. Slopes and suspension movement account for much o
 | `/healthz` | For container health checks: 200 while GPS fixes are arriving, otherwise 503 |
 | `/metrics` | For Prometheus: the same numbers as the metrics panel |
 
-There is no login, and the camera view is live video. Keep `web.host` at `127.0.0.1` unless you trust the network.
+There is no login: anyone who can open the page can watch the camera view and switch drives. Keep `web.host` at `127.0.0.1` unless you trust the network.
 
 ## Viewing in WinTAK or ATAK
 

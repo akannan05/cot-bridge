@@ -5,7 +5,6 @@ Unknown keys are errors, so a typo cannot silently leave a default in place.
 """
 
 import os
-import tomllib
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated, Any, Self
@@ -14,11 +13,10 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
+from cotbridge import drives
+
 Seconds = Annotated[float, Field(ge=0.1, le=86_400)]
 RateHz = Annotated[float, Field(gt=0.0, le=100.0)]
-
-DRIVES = Path("data/drives.toml")
-"""Recorded drives, for the ``drive`` setting."""
 
 _MULTICAST_PORT = 6969
 _UNICAST_PORT = 4242
@@ -155,8 +153,8 @@ class Config(BaseSettings):
     )
 
     drive: str | None = None
-    """A recorded drive from ``DRIVES``. It takes the place of the GPS track, the video and the
-    camera angles in the file. Environment variables still override those one by one."""
+    """A recorded drive from ``data/drives.toml``. It takes the place of the GPS track, the video
+    and the camera angles in the file. Environment variables still override those one by one."""
     bridge: BridgeConfig = BridgeConfig()
     gps: GpsConfig = GpsConfig()
     camera: CameraConfig = CameraConfig()
@@ -194,23 +192,25 @@ class Config(BaseSettings):
             raise ValueError(f"{path} must contain a mapping at the top level")
         drive = os.environ.get("COTBRIDGE_DRIVE") or data.get("drive")
         if drive is not None:
-            data = _with_drive(data, str(drive))
+            settings = _drive_settings(str(drive))
+            data = {**data, **{key: {**(data.get(key) or {}), **settings[key]} for key in settings}}
+            data["drive"] = str(drive)
         return cls(**data)
 
+    def with_drive(self, name: str) -> Self:
+        """Return a copy that plays another recorded drive."""
+        values = _drive_settings(name)
+        sections = {key: getattr(self, key).model_copy(update=values[key]) for key in values}
+        return self.model_copy(update={**sections, "drive": name})
 
-def _with_drive(data: dict[str, Any], name: str) -> dict[str, Any]:
-    """Return the settings with those of a recorded drive filled in."""
-    drives = tomllib.loads(DRIVES.read_text(encoding="utf-8"))
-    if name not in drives:
-        raise ValueError(f"unknown drive {name!r}, choose from {', '.join(drives)}")
-    drive = drives[name]
-    sections = {
-        "gps": {"gpx_path": DRIVES.with_name(f"{name}.gpx")},
+
+def _drive_settings(name: str) -> dict[str, dict[str, Any]]:
+    manifest = drives.load_manifest()
+    if name not in manifest:
+        raise ValueError(f"unknown drive {name!r}, choose from {', '.join(manifest)}")
+    drive = manifest[name]
+    return {
+        "gps": {"gpx_path": drives.track_path(name)},
         "camera": {"yaw_deg": drive["camera_yaw_deg"], "pitch_deg": drive["camera_pitch_deg"]},
-        "detection": {
-            "source": str(DRIVES.with_name(f"{name}.hevc")),
-            "fps": drive["video_fps"],
-        },
+        "detection": {"source": str(drives.video_path(name)), "fps": drive["video_fps"]},
     }
-    merged = {key: {**(data.get(key) or {}), **values} for key, values in sections.items()}
-    return {**data, **merged, "drive": name}

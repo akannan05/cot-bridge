@@ -6,14 +6,19 @@ download is rejected rather than used.
 
 import argparse
 import hashlib
+import http.client
 import sys
+import time
 import tomllib
+import urllib.error
 import urllib.request
 import zlib
 from pathlib import Path
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
+_ATTEMPTS = 6
+_RETRY_S = 1.0
 
 
 class Asset(NamedTuple):
@@ -66,19 +71,25 @@ def fetch(asset: Asset, directory: Path) -> None:
 
 
 def _download(asset: Asset, name: str) -> bytes:
-    request = urllib.request.Request(asset.url)
-    if asset.part is not None:
-        offset, size = asset.part
-        request.add_header("Range", f"bytes={offset}-{offset + size - 1}")
+    """Download a file. If the connection drops, continue from there."""
+    offset, size = asset.part or (0, None)
     content = bytearray()
-    with urllib.request.urlopen(request, timeout=60) as response:
-        if asset.part is not None and response.status != 206:
-            raise ValueError(f"{name}: the server does not support partial downloads")
-        size = int(response.headers.get("Content-Length") or 0)
-        while chunk := response.read(1 << 18):
-            content += chunk
-            if sys.stderr.isatty() and size:
-                print(f"\r{name}: {len(content) / size:4.0%} ", end="", file=sys.stderr)
+    for attempt in range(1, _ATTEMPTS + 1):
+        try:
+            size = _continue(asset.url, offset, size, content, name)
+            if len(content) >= size:
+                break
+            problem = "connection closed early"
+        except urllib.error.HTTPError as error:
+            if error.code < 500 and error.code != 429:
+                raise  # Trying again will not help.
+            problem = str(error)
+        except (OSError, http.client.HTTPException) as error:
+            problem = str(error) or type(error).__name__
+        if attempt == _ATTEMPTS:
+            raise OSError(f"{name}: {problem}")
+        print(f"{name}: {problem}, continuing", file=sys.stderr)
+        time.sleep(_RETRY_S * attempt)
     if sys.stderr.isatty():
         print("\r", end="", file=sys.stderr)
     if asset.part is None:
@@ -87,6 +98,25 @@ def _download(asset: Asset, name: str) -> bytes:
         return zlib.decompress(content, wbits=-zlib.MAX_WBITS)  # Raw, as stored in a zip file.
     except zlib.error as error:
         raise ValueError(f"{name}: corrupted download: {error}") from error
+
+
+def _continue(url: str, offset: int, size: int | None, content: bytearray, name: str) -> int:
+    """Add to ``content`` until the connection ends, and return how long it should become.
+
+    The wanted part of the file starts at ``offset``. Its ``size`` can be left to the server.
+    """
+    first = offset + len(content)
+    last = "" if size is None else offset + size - 1
+    request = urllib.request.Request(url, headers={"Range": f"bytes={first}-{last}"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        if response.status != 206:
+            raise ValueError(f"{name}: the server does not support partial downloads")
+        size = len(content) + int(response.headers["Content-Length"])
+        while chunk := response.read(1 << 18):
+            content += chunk
+            if sys.stderr.isatty():
+                print(f"\r{name}: {len(content) / size:4.0%} ", end="", file=sys.stderr)
+    return size
 
 
 def _digest(content: bytes) -> str:

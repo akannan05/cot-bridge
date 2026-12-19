@@ -1,10 +1,10 @@
-import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from cotbridge.config import DRIVES, Config, TransportConfig
+from cotbridge import drives
+from cotbridge.config import Config, TransportConfig
 from cotbridge.inputs.gps_sim import Route
 
 EXAMPLE = Path(__file__).parent.parent / "config.example.yaml"
@@ -42,15 +42,21 @@ def test_the_default_settings_are_those_of_the_default_drive(
     assert Config.load() == Config(drive="sf_drive")
 
 
+def test_switching_drives_later_gives_the_same_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    switched = Config.load().with_drive("highway")
+    monkeypatch.setenv("COTBRIDGE_DRIVE", "highway")
+    assert switched == Config.load()
+
+
 def test_unknown_drive(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("COTBRIDGE_DRIVE", "moon")
     with pytest.raises(ValueError, match="choose from sf_drive, "):
         Config.load()
 
 
-@pytest.mark.parametrize("name", tomllib.loads(DRIVES.read_text()))
+@pytest.mark.parametrize("name", drives.load_manifest())
 def test_every_drive_has_a_track_as_long_as_its_video(name: str) -> None:
-    assert Route.from_gpx(DRIVES.with_name(f"{name}.gpx")).duration == pytest.approx(60, abs=0.2)
+    assert Route.from_gpx(drives.track_path(name)).duration == pytest.approx(60, abs=0.2)
 
 
 @pytest.mark.parametrize(

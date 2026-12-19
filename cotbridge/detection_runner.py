@@ -47,7 +47,8 @@ class DetectionRunner:
 
     async def run(
         self,
-        stage: DetectionStage,
+        config: Config,
+        publisher: Publisher,
         own: OwnPosition,
         metrics: Metrics,
         *,
@@ -58,6 +59,7 @@ class DetectionRunner:
 
         A broken camera must not stop the bridge from reporting its own position.
         """
+        stage = _make_stage(config, publisher)
         try:
             while True:
                 try:
@@ -99,7 +101,7 @@ class DetectionRunner:
             raise
 
 
-def make_stage(config: Config, publisher: Publisher) -> DetectionStage:
+def _make_stage(config: Config, publisher: Publisher) -> DetectionStage:
     settings = config.detection
     return DetectionStage(
         IouTracker(

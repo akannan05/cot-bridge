@@ -108,6 +108,47 @@ setInterval(() => {
   }
 }, 1000);
 
+// ---- Choice of drive ----
+const driveRow = document.getElementById("drive-row");
+const driveSelect = document.getElementById("drive");
+let liveSocket = null;
+let drive = null; // The one that is playing.
+let wantedDrive = null; // Asked for, but not playing yet.
+let wantedUntil = 0;
+
+function showDrives(drives) {
+  driveRow.hidden = !drives?.current;
+  if (driveRow.hidden) return;
+  const options = drives.choices.map(({ name, description, ready }) => {
+    const option = element("option", "", ready ? description : `${description} (not downloaded yet)`);
+    option.value = name;
+    option.disabled = !ready;
+    return option;
+  });
+  // Replacing the options would close the list while it is being used, so only do it for a change.
+  const same = options.length === driveSelect.options.length &&
+    options.every((option, i) => option.isEqualNode(driveSelect.options[i]));
+  if (!same) driveSelect.replaceChildren(...options);
+
+  if (drive !== null && drive !== drives.current) {
+    for (const entry of tracks.values()) entry.trail?.setLatLngs([]);
+    follow.checked = true; // The new drive may be out of sight.
+  }
+  const changed = drive !== drives.current;
+  drive = drives.current;
+  if (wantedDrive === drive || performance.now() > wantedUntil) wantedDrive = null;
+  if (changed || !same || wantedDrive === null) driveSelect.value = wantedDrive ?? drive;
+}
+driveSelect.addEventListener("change", () => {
+  if (liveSocket?.readyState !== WebSocket.OPEN) {
+    driveSelect.value = drive;
+    return;
+  }
+  wantedDrive = driveSelect.value;
+  wantedUntil = performance.now() + 5000;
+  liveSocket.send(JSON.stringify({ drive: wantedDrive }));
+});
+
 // ---- Metrics panel ----
 const CHART = { width: 292, height: 40, top: 2, seconds: 300 };
 const metricsPanel = document.getElementById("metrics");
@@ -184,6 +225,7 @@ function showStatus(status) {
   stat("nmea", status.nmea_errors.toLocaleString());
   stat("detector-failures", status.detector_failures.toLocaleString());
   offerVideo(status.video);
+  showDrives(status.drives);
   stat("uptime", duration(status.uptime_seconds));
 
   const now = performance.now();
@@ -229,6 +271,7 @@ chart.addEventListener("pointerleave", () => {
 
 function connect() {
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  liveSocket = socket;
   let synced = false;
   socket.onopen = () => {
     statusLine.className = "";

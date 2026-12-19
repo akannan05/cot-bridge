@@ -46,6 +46,8 @@ h1 { font-size: 15px; margin: 0 0 2px; }
 #status { color: var(--muted); }
 #status.down { color: #b3261e; font-weight: 600; }
 label { display: block; margin: 6px 0; cursor: pointer; }
+#drive-row:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+#drive { flex: 1; min-width: 0; padding: 4px; font: inherit; color: inherit; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { border-top: 1px solid #e3e8ec; padding: 7px 0; overflow-wrap: anywhere; }
 li.stale, .marker.stale { opacity: .45; }

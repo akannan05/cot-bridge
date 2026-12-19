@@ -17,6 +17,16 @@ services:
     command: []
     volumes: ["assets:/assets"]
 
+  # Downloads the other drives in the background. The page offers each one when it is there.
+  more-assets:
+    <<: *bridge-image
+    depends_on:
+      assets:
+        condition: service_completed_successfully
+    entrypoint: [python, scripts/fetch_assets.py, --dir, /assets, --drive, all]
+    command: []
+    volumes: ["assets:/assets"]
+
   bridge:
     <<: *bridge-image
     depends_on:
@@ -26,11 +36,13 @@ services:
       COTBRIDGE_DRIVE: ${DRIVE:-sf_drive}
       # A TAK client on this computer, listening on UDP port 4242. It is fine if there is none.
       COTBRIDGE_TRANSPORT__HOST: ${TAK_HOST:-host.docker.internal}
+      # The same port inside and outside, so that the address in the log is right.
+      COTBRIDGE_WEB__PORT: ${WEB_PORT:-8080}
     extra_hosts: ["host.docker.internal:host-gateway"]
-    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:${WEB_PORT:-8080}"]
     volumes: ["assets:/assets:ro"]
     healthcheck:
-      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:${WEB_PORT:-8080}/healthz', timeout=3)"]
       interval: 15s
       timeout: 5s
       start_period: 15s
