@@ -11,15 +11,31 @@
   html, body { height: 100%; margin: 0; }
   body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
   #map { position: absolute; inset: 0; background: #dfe5ea; }
-  #panel {
-    position: absolute; z-index: 1000; top: 12px; right: 12px; width: 260px;
-    max-height: calc(100% - 60px); overflow: auto; box-sizing: border-box; padding: 12px 14px;
+  .card {
+    position: absolute; z-index: 1000; overflow: auto; box-sizing: border-box; padding: 12px 14px;
     background: #fff; border-radius: 6px; box-shadow: 0 1px 6px rgb(0 0 0 / .35);
   }
+  #panel { top: 12px; right: 12px; width: 260px; max-height: calc(100% - 60px); }
+  #metrics { bottom: 12px; left: 12px; width: 320px; max-height: calc(100% - 110px); }
+  #metrics.offline > :not(header) { opacity: .45; }
+  #metrics header { display: flex; justify-content: space-between; align-items: baseline; }
+  h2 { font-size: 15px; margin: 0; }
+  #health.bad { color: #b3261e; font-weight: 600; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .tiles dt, caption, th, #chart figcaption { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .tiles dd { margin: 0; font-size: 20px; font-weight: 600; white-space: nowrap; }
+  .tiles small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  #chart { margin: 0 0 8px; }
+  #chart figcaption { display: flex; justify-content: space-between; }
+  #chart svg { display: block; width: 100%; height: 44px; overflow: visible; touch-action: none; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; }
+  td, thead th + th { text-align: right; font-variant-numeric: tabular-nums; }
+  th, td { padding: 3px 0; border-top: 1px solid #e3e8ec; }
   h1 { font-size: 15px; margin: 0 0 2px; }
   #status { color: var(--muted); }
   #status.down { color: #b3261e; font-weight: 600; }
-  label { display: block; margin: 8px 0; cursor: pointer; }
+  label { display: block; margin: 6px 0; cursor: pointer; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { border-top: 1px solid #e3e8ec; padding: 7px 0; overflow-wrap: anywhere; }
   li.stale, .marker.stale { opacity: .45; }
@@ -31,16 +47,54 @@
   .info { color: var(--muted); font-variant-numeric: tabular-nums; }
   .marker svg { display: block; overflow: visible; }
   .leaflet-tooltip { font-weight: 600; padding: 1px 5px; }
-  @media (max-width: 600px) { #panel { width: auto; left: 12px; top: auto; bottom: 28px; max-height: 35%; } }
+  @media (max-width: 700px) {
+    #panel { width: auto; left: 12px; top: auto; bottom: 28px; max-height: 35%; }
+    #metrics { width: auto; left: 56px; right: 12px; top: 12px; bottom: auto; max-height: 50%; }
+  }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<section id="panel">
+<section id="panel" class="card">
   <h1>CoT Edge Bridge</h1>
   <div id="status" role="status">Connecting…</div>
   <label><input type="checkbox" id="follow" checked> Follow the bridge</label>
+  <label><input type="checkbox" id="show-metrics"> Show metrics</label>
   <ul id="tracks"></ul>
+</section>
+<section id="metrics" class="card" aria-label="Metrics" hidden>
+  <header><h2>Metrics</h2><span id="health">No data yet</span></header>
+  <dl class="tiles">
+    <div><dt>Send rate</dt><dd><span data-stat="rate">–</span> <small>msg/s</small></dd></div>
+    <div><dt>GPS fix age</dt><dd><span data-stat="age">–</span> <small>s</small></dd></div>
+    <div><dt>Detector</dt><dd><span data-stat="fps">–</span> <small>fps</small></dd></div>
+  </dl>
+  <figure id="chart">
+    <figcaption><span>Send rate, last 5 min</span><span id="readout"></span></figcaption>
+    <svg viewBox="0 0 292 44" preserveAspectRatio="none" role="img" aria-label="Send rate over the last five minutes">
+      <line x1="0" x2="292" y1="43.5" y2="43.5" stroke="#cfd6dc" vector-effect="non-scaling-stroke"/>
+      <path id="spark" fill="none" stroke="var(--friend)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      <line id="cursor" y1="0" y2="44" stroke="var(--muted)" vector-effect="non-scaling-stroke" visibility="hidden"/>
+    </svg>
+  </figure>
+  <table>
+    <thead><tr><th>Time to send</th><th>p50</th><th>p95</th></tr></thead>
+    <tbody>
+      <tr title="GPS times are rounded down to 10 ms, which adds up to 10 ms to these figures"><th>GPS position ⓘ</th><td data-stat="self-p50">–</td><td data-stat="self-p95">–</td></tr>
+      <tr><th>Detection</th><td data-stat="detection-p50">–</td><td data-stat="detection-p95">–</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <tbody>
+      <tr><th>Sent: positions</th><td data-stat="sent-self">–</td></tr>
+      <tr><th>Sent: detections</th><td data-stat="sent-detection">–</td></tr>
+      <tr><th>Sent: deletes</th><td data-stat="sent-delete">–</td></tr>
+      <tr><th>Dropped: network</th><td data-stat="dropped-network">–</td></tr>
+      <tr><th>Dropped: rate limit</th><td data-stat="dropped-rate_limit">–</td></tr>
+      <tr><th>Bad NMEA sentences</th><td data-stat="nmea">–</td></tr>
+      <tr><th>Uptime</th><td data-stat="uptime">–</td></tr>
+    </tbody>
+  </table>
 </section>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script>
@@ -148,6 +202,93 @@ setInterval(() => {
   }
 }, 1000);
 
+// ---- Metrics panel ----
+const CHART = { width: 292, height: 40, top: 2, seconds: 300 };
+const metricsPanel = document.getElementById("metrics");
+const showMetrics = document.getElementById("show-metrics");
+const health = document.getElementById("health");
+const readout = document.getElementById("readout");
+const chartCursor = document.getElementById("cursor");
+const chart = document.querySelector("#chart svg");
+let rates = []; // {at: ms, rate}
+let pointerX = null; // in chart units, while hovering
+
+showMetrics.checked = localStorage.getItem("metrics") !== "off";
+metricsPanel.hidden = !showMetrics.checked;
+showMetrics.addEventListener("change", () => {
+  metricsPanel.hidden = !showMetrics.checked;
+  localStorage.setItem("metrics", showMetrics.checked ? "on" : "off");
+});
+
+function stat(name, text) {
+  document.querySelector(`[data-stat="${name}"]`).textContent = text;
+}
+const fixed = (value, digits) => value === null ? "–" : value.toFixed(digits);
+
+function duration(seconds) {
+  const two = (n) => String(Math.floor(n)).padStart(2, "0");
+  return `${Math.floor(seconds / 3600)}:${two(seconds / 60 % 60)}:${two(seconds % 60)}`;
+}
+
+function showStatus(status) {
+  metricsPanel.classList.remove("offline");
+  health.className = status.healthy ? "" : "bad";
+  health.textContent = status.healthy ? "✓ Healthy" :
+    status.gps_fix_age_seconds === null ? "⚠ No GPS fix yet" : "⚠ GPS fix lost";
+  stat("rate", fixed(status.send_rate_hz, 1));
+  stat("age", fixed(status.gps_fix_age_seconds, 1));
+  stat("fps", fixed(status.detector_fps, 1));
+  for (const [kind, latency] of Object.entries(status.latency_seconds)) {
+    for (const p of ["p50", "p95"]) {
+      stat(`${kind}-${p}`, latency ? `${(latency[p] * 1000).toFixed(1)} ms` : "–");
+    }
+  }
+  for (const [kind, count] of Object.entries(status.sent)) stat(`sent-${kind}`, count.toLocaleString());
+  for (const [reason, count] of Object.entries(status.dropped)) stat(`dropped-${reason}`, count.toLocaleString());
+  stat("nmea", status.nmea_errors.toLocaleString());
+  stat("uptime", duration(status.uptime_seconds));
+
+  const now = performance.now();
+  rates.push({ at: now, rate: status.send_rate_hz });
+  rates = rates.filter((r) => r.at >= now - CHART.seconds * 1000);
+  drawChart();
+}
+
+function drawChart() {
+  const now = rates.at(-1).at;
+  const peak = Math.max(...rates.map((r) => r.rate));
+  const top = Math.max(1, peak); // Keeps an idle bridge's line at the bottom.
+  let path = "";
+  rates.forEach((r, i) => {
+    r.x = CHART.width * (1 - (now - r.at) / (CHART.seconds * 1000));
+    const y = CHART.top + CHART.height * (1 - r.rate / top);
+    // Leave a gap, rather than draw a line, across time spent disconnected.
+    const joined = i > 0 && r.at - rates[i - 1].at < 5000;
+    path += `${joined ? "L" : "M"}${r.x.toFixed(1)} ${y.toFixed(1)}`;
+  });
+  document.getElementById("spark").setAttribute("d", path);
+
+  if (pointerX === null) {
+    chartCursor.setAttribute("visibility", "hidden");
+    readout.textContent = `peak ${peak.toFixed(1)}`;
+    return;
+  }
+  const nearest = rates.reduce((a, b) => Math.abs(b.x - pointerX) < Math.abs(a.x - pointerX) ? b : a);
+  chartCursor.setAttribute("visibility", "visible");
+  chartCursor.setAttribute("x1", nearest.x);
+  chartCursor.setAttribute("x2", nearest.x);
+  readout.textContent = `${nearest.rate.toFixed(1)} msg/s, ${Math.round((now - nearest.at) / 1000)} s ago`;
+}
+chart.addEventListener("pointermove", (event) => {
+  const box = chart.getBoundingClientRect();
+  pointerX = (event.clientX - box.left) / box.width * CHART.width;
+  if (rates.length) drawChart();
+});
+chart.addEventListener("pointerleave", () => {
+  pointerX = null;
+  if (rates.length) drawChart();
+});
+
 function connect() {
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   let synced = false;
@@ -157,6 +298,10 @@ function connect() {
   };
   socket.onmessage = (event) => {
     const messages = JSON.parse(event.data);
+    if (!Array.isArray(messages)) { // Track changes are a list, bridge status is an object.
+      showStatus(messages);
+      return;
+    }
     if (!synced) {
       // The first batch is a full snapshot, so anything it lacks was deleted while we were away.
       synced = true;
@@ -172,6 +317,9 @@ function connect() {
   socket.onclose = () => {
     statusLine.className = "down";
     statusLine.textContent = "Disconnected, retrying…";
+    metricsPanel.classList.add("offline");
+    health.className = "bad";
+    health.textContent = "⚠ Disconnected";
     setTimeout(connect, 2000);
   };
 }

@@ -1,3 +1,5 @@
+import json
+
 from cotbridge.metrics import Metrics, RateMeter
 
 
@@ -50,3 +52,16 @@ def test_fix_age() -> None:
     metrics.fix_received()
     clock.now += 3
     assert metrics.fix_age == 3
+
+
+def test_snapshot_is_json_ready_and_has_percentiles() -> None:
+    clock = Clock()
+    metrics = Metrics(clock)
+    assert metrics.snapshot()["latency_seconds"] == {"self": None, "detection": None}
+    for milliseconds in range(1, 101):
+        metrics.sent("self", latency=milliseconds / 1000)
+    metrics.nmea_errors.inc()
+    clock.now += 7
+    stats = json.loads(json.dumps(metrics.snapshot(), allow_nan=False))
+    assert stats["latency_seconds"]["self"] == {"p50": 0.05, "p95": 0.095}
+    assert (stats["uptime_seconds"], stats["nmea_errors"]) == (7, 1)

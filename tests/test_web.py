@@ -108,7 +108,10 @@ def test_websocket_checks_origin_and_releases_clients() -> None:
     async def main() -> None:
         task = asyncio.create_task(server.serve())
         async with websockets.connect(f"ws://{address}/ws", origin=f"http://{address}") as client:
-            assert json.loads(await client.recv())[0]["uid"] == "det-1"
+            first, second = [json.loads(await client.recv()) for _ in range(2)]
+            assert first[0]["uid"] == "det-1"
+            assert second["healthy"] is False  # no GPS fix yet
+            assert second["sent"] == {"self": 0, "detection": 0, "delete": 0}
             assert feed.client_count == 1
         with pytest.raises(websockets.InvalidStatus):
             await websockets.connect(f"ws://{address}/ws", origin="http://evil.example")
@@ -136,7 +139,11 @@ def test_whole_bridge_serves_the_map_and_stops_with_a_client_connected() -> None
         bridge = asyncio.create_task(run(config))
         await asyncio.sleep(0.5)
         async with websockets.connect(f"ws://127.0.0.1:{port}/ws") as client:
-            positions = [json.loads(await client.recv())[0] for _ in range(5)]
+            positions: list[dict[str, Any]] = []
+            while len(positions) < 5:
+                message = json.loads(await client.recv())
+                if isinstance(message, list):  # bridge status is an object
+                    positions += message
             async with httpx2.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
                 assert (await http.get("/healthz")).status_code == 200
 

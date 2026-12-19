@@ -15,7 +15,8 @@ make install
 make run
 ```
 
-Open <http://127.0.0.1:8080/> to watch the marker walk the route. Background tiles come from
+Open <http://127.0.0.1:8080/> to watch the marker walk the route. **Show metrics** turns the panel with
+health, send rate, latency and message counts on or off. Background tiles come from
 OpenStreetMap and need internet access; everything else works offline.
 
 By default CoT goes to the standard TAK multicast group, `239.2.3.1:6969`, on the loopback
@@ -38,10 +39,10 @@ COTBRIDGE_GPS__RATE_HZ=5 make run
 
 | Path | Purpose |
 | --- | --- |
-| `/` | Live map |
-| `/ws` | WebSocket track feed behind the map (same-origin pages only) |
-| `/healthz` | 200 while GPS fixes are arriving, otherwise 503, with the age of the last fix |
-| `/metrics` | Prometheus metrics: messages sent and dropped, send rate, latency |
+| `/` | Live map and metrics |
+| `/ws` | WebSocket feed behind the page (same-origin pages only) |
+| `/healthz` | For container health checks: 200 while GPS fixes are arriving, otherwise 503 |
+| `/metrics` | For Prometheus: the same numbers as the metrics panel |
 
 There is no login. Keep `web.host` at `127.0.0.1` unless you trust the network.
 

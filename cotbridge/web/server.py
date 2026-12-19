@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import logging
 import socket
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -21,6 +21,7 @@ from cotbridge.web.feed import Feed, Subscription
 log = logging.getLogger(__name__)
 
 _STATIC = Path(__file__).parent / "static"
+_STATUS_INTERVAL_S = 1.0
 
 
 def create_app(feed: Feed, metrics: Metrics, *, gps_timeout: float) -> FastAPI:
@@ -29,20 +30,24 @@ def create_app(feed: Feed, metrics: Metrics, *, gps_timeout: float) -> FastAPI:
     app = FastAPI(title="cot-bridge", docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=_STATIC), name="static")
 
+    def status() -> dict[str, Any]:
+        stats = metrics.snapshot()
+        age = stats["gps_fix_age_seconds"]
+        return {"healthy": age is not None and age < gps_timeout, **stats}
+
     @app.get("/")
     async def index() -> FileResponse:
         return FileResponse(_STATIC / "index.html")
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
-        age = metrics.fix_age
-        healthy = age is not None and age < gps_timeout
-        body: dict[str, Any] = {
-            "status": "ok" if healthy else "unhealthy",
-            "gps_fix_age_seconds": None if age is None else round(age, 3),
-            "detector_fps": None,  # No detector stage yet.
+        now = status()
+        body = {
+            "status": "ok" if now["healthy"] else "unhealthy",
+            "gps_fix_age_seconds": now["gps_fix_age_seconds"],
+            "detector_fps": now["detector_fps"],
         }
-        return JSONResponse(body, status_code=200 if healthy else 503)
+        return JSONResponse(body, status_code=200 if now["healthy"] else 503)
 
     @app.get("/metrics")
     async def prometheus() -> Response:
@@ -62,6 +67,7 @@ def create_app(feed: Feed, metrics: Metrics, *, gps_timeout: float) -> FastAPI:
             try:
                 async with asyncio.TaskGroup() as tasks:
                     tasks.create_task(_send_changes(websocket, subscription))
+                    tasks.create_task(_send_status(websocket, status))
                     tasks.create_task(_wait_for_disconnect(websocket))
             except* WebSocketDisconnect:
                 pass
@@ -72,6 +78,13 @@ def create_app(feed: Feed, metrics: Metrics, *, gps_timeout: float) -> FastAPI:
 async def _send_changes(websocket: WebSocket, subscription: Subscription) -> None:
     while True:
         await websocket.send_json(await subscription.next())
+
+
+async def _send_status(websocket: WebSocket, status: Callable[[], dict[str, Any]]) -> None:
+    """Send the metrics panel's numbers: an object, where track changes are a list."""
+    while True:
+        await websocket.send_json(status())
+        await asyncio.sleep(_STATUS_INTERVAL_S)
 
 
 async def _wait_for_disconnect(websocket: WebSocket) -> None:

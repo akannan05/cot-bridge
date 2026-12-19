@@ -101,7 +101,9 @@ def test_detection_and_delete_events() -> None:
         ("a-u-G", "m-p"),
         ("t-x-d-d", "h-g-i-g-o"),
     ]
-    assert metrics.totals() == {"sent": 2, "dropped_network": 0, "dropped_rate_limit": 1}
+    stats = metrics.snapshot()
+    assert stats["sent"] == {"self": 0, "detection": 1, "delete": 1}
+    assert stats["dropped"] == {"network": 0, "rate_limit": 1}
     assert listener.calls == [("track", "det-1"), ("delete", "det-1")]
 
 
@@ -109,7 +111,9 @@ def test_failed_sends_are_counted_but_still_shown_locally() -> None:
     sender, metrics, listener = FakeSender(), Metrics(), FakeListener()
     sender.up = False
     make_publisher(sender, metrics=metrics, listener=listener).publish_self(SELF)
-    assert metrics.totals() == {"sent": 0, "dropped_network": 1, "dropped_rate_limit": 0}
+    stats = metrics.snapshot()
+    assert sum(stats["sent"].values()) == 0
+    assert stats["dropped"] == {"network": 1, "rate_limit": 0}
     assert listener.calls == [("track", "cotbridge-01")]
 
 

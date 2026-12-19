@@ -1,13 +1,15 @@
 """Prometheus metrics, and the state behind ``/healthz``."""
 
+import math
 import time
 from collections import deque
 from collections.abc import Callable
-from typing import Final
+from typing import Any, Final
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 
 _RATE_WINDOW_S: Final = 10
+_LATENCY_SAMPLES: Final = 1000
 
 
 class RateMeter:
@@ -47,7 +49,11 @@ class Metrics:
 
     def __init__(self, monotonic: Callable[[], float] = time.monotonic) -> None:
         self._monotonic = monotonic
+        self._started_at = monotonic()
         self._last_fix_at: float | None = None
+        self._recent_latency: dict[str, deque[float]] = {
+            kind: deque(maxlen=_LATENCY_SAMPLES) for kind in ("self", "detection")
+        }
         self._rate = RateMeter(monotonic)
         self.registry = CollectorRegistry()
 
@@ -104,24 +110,47 @@ class Metrics:
         self._rate.tick()
         if latency is not None:
             # A wall clock stepped backwards by NTP must not produce a negative latency.
-            self._latency.labels(kind).observe(max(0.0, latency))
+            latency = max(0.0, latency)
+            self._latency.labels(kind).observe(latency)
+            self._recent_latency[kind].append(latency)
 
     def dropped(self, reason: str) -> None:
         self._dropped.labels(reason).inc()
 
-    def totals(self) -> dict[str, int]:
-        """Return a summary for logs: sent, and dropped by reason."""
-        totals = {"sent": 0, "network": 0, "rate_limit": 0}
-        for metric in (*self._sent.collect(), *self._dropped.collect()):
-            for sample in metric.samples:
-                if sample.name.endswith("_total"):
-                    totals[sample.labels.get("reason", "sent")] += int(sample.value)
+    def snapshot(self) -> dict[str, Any]:
+        """Return everything the map page displays, JSON-ready."""
         return {
-            "sent": totals["sent"],
-            "dropped_network": totals["network"],
-            "dropped_rate_limit": totals["rate_limit"],
+            "uptime_seconds": self._monotonic() - self._started_at,
+            "gps_fix_age_seconds": self.fix_age,
+            "detector_fps": None,  # No detector stage yet.
+            "send_rate_hz": self._rate.rate(),
+            "latency_seconds": {
+                kind: _percentiles(samples) for kind, samples in self._recent_latency.items()
+            },
+            "sent": _counts(self._sent, "kind"),
+            "dropped": _counts(self._dropped, "reason"),
+            "nmea_errors": int(self.registry.get_sample_value("cotbridge_nmea_errors_total") or 0),
         }
 
     def render(self) -> bytes:
         """Render the Prometheus text format."""
         return generate_latest(self.registry)
+
+
+def _counts(counter: Counter, label: str) -> dict[str, int]:
+    return {
+        sample.labels[label]: int(sample.value)
+        for metric in counter.collect()
+        for sample in metric.samples
+        if sample.name.endswith("_total")
+    }
+
+
+def _percentiles(samples: deque[float]) -> dict[str, float] | None:
+    """Return the nearest-rank p50 and p95, or ``None`` without samples."""
+    if not samples:
+        return None
+    ordered = sorted(samples)
+    return {
+        f"p{percent}": ordered[math.ceil(len(ordered) * percent / 100) - 1] for percent in (50, 95)
+    }

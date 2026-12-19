@@ -57,7 +57,8 @@ async def run(config: Config) -> None:
                 if web is not None:
                     tasks.create_task(web.serve())
         finally:
-            log.info("stopped", extra=metrics.totals())
+            stats = metrics.snapshot()
+            log.info("stopped", extra={key: stats[key] for key in ("sent", "dropped")})
 
 
 async def run_until_signalled(config: Config) -> None:
