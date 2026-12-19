@@ -7,6 +7,11 @@ recorded together.
 
 ![The web page: a night drive, then a live switch to a busy street, with detected cars on the map](docs/demo.gif)
 
+The default drive in WinTAK, received as CoT over UDP. `EDGE-1` is the vehicle, and the yellow markers
+are the cars that its camera detects:
+
+![WinTAK: EDGE-1 drives up a street on satellite imagery, with yellow markers for the cars around it](docs/wintak.gif)
+
 - **Encoder and transport written from scratch**, without a TAK library: CoT XML, multicast and unicast
   UDP, rate limits, and deletes that survive a lossy link.
 - **Camera to map**: YOLO11n finds vehicles and people, and each one is placed on the map using the
@@ -316,12 +321,18 @@ make linktest   # 5 minutes on an emulated link. PROFILE is good, degraded or ba
 make benchmark
 ```
 
+## License
+
+The code in this repository is under the [MIT License](LICENSE). The detection model, recordings, map data
+and Leaflet have their own terms, listed below. In particular, the YOLO11n model is under AGPL-3.0.
+
 ## Credits
 
 - The drives are from [comma2k19](https://github.com/commaai/comma2k19), Copyright (c) 2018 comma.ai,
   under the [MIT License](https://github.com/commaai/comma2k19/blob/master/LICENSE). The videos are
   downloaded, not included. The GPX files in `data/` were derived from it by `scripts/add_drive.py`.
 - Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+- The satellite imagery in the WinTAK recording is from the USGS National Map.
 - The detection model is [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO11n, under
   **AGPL-3.0**. It is also downloaded, not included. See [models/README.md](models/README.md).
 - The map uses [Leaflet](https://leafletjs.com/) 1.9.4, bundled under its
