@@ -46,6 +46,7 @@ async def run(config: Config) -> None:
             detection_rate_hz=config.detection.max_rate_hz,
             self_stale_seconds=config.bridge.stale_seconds,
             detection_stale_seconds=config.detection.stale_seconds,
+            delete_repeats=config.detection.delete_repeats,
         )
         web = None
         if config.web.enabled:
@@ -69,6 +70,7 @@ async def run(config: Config) -> None:
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(_gps_stage(config, route, start, publisher, metrics, own))
                 tasks.create_task(publisher.heartbeat(config.bridge.heartbeat_seconds))
+                tasks.create_task(publisher.repeat_deletes())
                 if runner is not None:
                     stage = detection_runner.make_stage(config, publisher)
                     tasks.create_task(
@@ -77,6 +79,7 @@ async def run(config: Config) -> None:
                 if web is not None:
                     tasks.create_task(web.serve())
         finally:
+            publisher.flush_deletes()
             stats = metrics.snapshot()
             log.info("stopped", extra={key: stats[key] for key in ("sent", "dropped")})
 

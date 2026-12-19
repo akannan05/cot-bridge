@@ -102,13 +102,24 @@ radio. Results from one laptop, with the default drive:
 
 | Profile | One-way link | Delivered | Marker lag p50 / p95 | Time to clear p50 / p95 | Deleted markers that lingered |
 | --- | --- | --- | --- | --- | --- |
-| `good` | 0% loss, 20 ms | 100.0% | 56 / 62 ms | 0.02 / 0.02 s | 0% |
-| `degraded` | 5% loss, 150 ± 50 ms | 95.3% | 175 / 229 ms | 0.15 / 13.32 s | 5% |
-| `bad` | 20% loss, 500 ± 150 ms | 79.7% | 523 / 663 ms | 0.54 / 13.92 s | 22% |
+| `good` | 0% loss, 20 ms | 100.0% | 53 / 59 ms | 0.02 / 0.02 s | 0 of 712 |
+| `degraded` | 5% loss, 150 ± 50 ms | 94.5% | 178 / 229 ms | 0.15 / 0.20 s | 0 of 708 |
+| `bad` | 20% loss, 500 ± 150 ms | 79.7% | 522 / 666 ms | 0.52 / 1.63 s | 3 of 675 |
 
-A marker lingers when its delete message is lost: it then stays on the map until it goes stale, up to 15
-seconds later. The figures assume a simple viewer. [results/linktest.md](results/linktest.md) has the
-details, and the profiles are in [netem/profiles.yaml](netem/profiles.yaml).
+A lost position is soon replaced by the next one, but a lost delete leaves its marker on the map until it
+goes stale, up to 15 seconds later. Each delete is therefore sent three times, one second apart. Without
+the repeats (`detection.delete_repeats: 0`), the same test gave:
+
+| Profile | Time to clear p50 / p95 | Deleted markers that lingered |
+| --- | --- | --- |
+| `degraded` | 0.15 / 13.46 s | 37 of 691 |
+| `bad` | 0.54 / 13.91 s | 127 of 645 |
+
+The price is about 30% more traffic on this drive, where 2.4 markers are deleted every second: 21
+messages per second instead of 16.
+
+The figures assume a simple viewer. [results/linktest.md](results/linktest.md) has the details, and the
+profiles are in [netem/profiles.yaml](netem/profiles.yaml).
 
 ## Detection
 

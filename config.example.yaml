@@ -46,6 +46,7 @@ detection:
   lost_after_seconds: 1     # then the marker is deleted
   stale_seconds: 15
   max_rate_hz: 2            # per object; below the video frame rate, to save bandwidth
+  delete_repeats: 2         # extra copies of each delete, one second apart, in case the first is lost
 
 transport:
   host: 239.2.3.1           # a multicast group, or a hostname/address for unicast

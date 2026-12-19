@@ -102,6 +102,8 @@ class DetectionConfig(_Section):
     stale_seconds: Seconds = 15.0
     max_rate_hz: RateHz = 2.0
     """Per object. Lower than the video frame rate, to save bandwidth."""
+    delete_repeats: int = Field(2, ge=0, le=10)
+    """Extra copies of each delete, one second apart, in case the first is lost."""
 
     @field_validator("source", mode="before")
     @classmethod

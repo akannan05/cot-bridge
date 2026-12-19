@@ -17,3 +17,6 @@ dist/
 *.pt
 *.mp4
 *.hevc
+
+# Raw link test logs
+/results/raw/

@@ -46,11 +46,18 @@ def measure(profile: str, seconds: float) -> dict[str, Any]:
         time.sleep(seconds)
         compose("stop", "link-bridge", profile=profile)
         time.sleep(3)  # Let the last messages cross the link.
-        sent = [Message.parse(line) for line in log_of("relay").splitlines()]
-        received = [Message.parse(line) for line in log_of("viewer").splitlines()]
+        logs = {service: log_of(service) for service in ("relay", "viewer")}
         bridge = [json.loads(line) for line in log_of("link-bridge").splitlines()]
     finally:
         compose("rm", "--stop", "--force", *SERVICES, profile=profile)
+
+    # Kept for a closer look. Not committed.
+    raw = RESULTS / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    for service, log in logs.items():
+        (raw / f"{profile}-{service}.jsonl").write_text(log)
+    sent = [Message.parse(line) for line in logs["relay"].splitlines()]
+    received = [Message.parse(line) for line in logs["viewer"].splitlines()]
 
     # The relay stands for "sent", so make sure that nothing was lost on the way to it.
     claimed = sum(next(r["sent"] for r in bridge if r["message"] == "stopped").values())
@@ -61,9 +68,9 @@ def measure(profile: str, seconds: float) -> dict[str, Any]:
 
 def render(results: dict[str, dict[str, Any]]) -> str:
     rows = [
-        "| Profile | Drive | Link | Sent | Delivered | Deletes delivered | Marker lag p50 / p95 "
+        "| Profile | Drive | Link | Sent | Delivered | Marker lag p50 / p95 "
         "| Position age p50 / p95 | Time to clear p50 / p95 / max | Cleared only by expiry |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for name, r in results.items():
         link = load_profile(name)
@@ -74,7 +81,6 @@ def render(results: dict[str, dict[str, Any]]) -> str:
             f"| {link.loss_percent:g}% loss, {link.delay_ms:g} ± {link.jitter_ms:g} ms "
             f"| {total} in {r['duration_s']:.0f} s "
             f"| {sum(delivered[kind] for kind in KINDS) / total:.1%} "
-            f"| {delivered['delete'] / sent['delete']:.1%} of {sent['delete']} "
             f"| {r['lag_ms'][0]:.0f} / {r['lag_ms'][1]:.0f} ms "
             f"| {r['age_ms'][0]:.0f} / {r['age_ms'][1]:.0f} ms "
             f"| {r['clear_s'][0]:.2f} / {r['clear_s'][1]:.2f} / {r['clear_s'][2]:.2f} s "
@@ -91,9 +97,10 @@ Written by `make linktest PROFILE=good|degraded|bad`. Do not edit.
   messages do not count.
 - **Position age**: how old the viewer's newest position of the bridge is, at any moment. This does
   include the effect of lost messages.
-- **Time to clear**: from the bridge deleting a marker until the viewer stops showing it. A marker
-  whose delete is lost stays until it goes stale. This is calculated for a simple viewer, in which a
-  position that arrives late brings a deleted marker back. TAK clients may differ.
+- **Time to clear**: from the bridge deleting a marker until the viewer stops showing it. If every
+  copy of the delete is lost, the marker stays until it goes stale. This is calculated for a simple
+  viewer, in which a position that arrives late brings a deleted marker back. TAK clients may
+  differ.
 """
 
 

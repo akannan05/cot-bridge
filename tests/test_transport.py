@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from cotbridge import transport
 from cotbridge.metrics import Metrics
 from cotbridge.track import TYPE_DETECTION, TYPE_SELF, Track
 from cotbridge.transport import Publisher, RateLimiter
@@ -56,6 +57,7 @@ def make_publisher(
     max_rate_hz: float = 1.0,
     metrics: Metrics | None = None,
     listener: FakeListener | None = None,
+    delete_repeats: int = 0,
 ) -> Publisher:
     return Publisher(
         sender,
@@ -65,6 +67,7 @@ def make_publisher(
         detection_rate_hz=max_rate_hz,
         self_stale_seconds=60,
         detection_stale_seconds=15,
+        delete_repeats=delete_repeats,
     )
 
 
@@ -106,6 +109,45 @@ def test_detection_and_delete_events() -> None:
     assert stats["sent"] == {"self": 0, "detection": 1, "delete": 1}
     assert stats["dropped"] == {"network": 0, "rate_limit": 1}
     assert listener.calls == [("track", "det-1"), ("delete", "det-1")]
+
+
+def _types_sent(publisher: Publisher, sender: FakeSender, seconds: float) -> list[str]:
+    async def main() -> None:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(publisher.repeat_deletes(), seconds)
+
+    asyncio.run(main())
+    return [event.attrib["type"] for event in sender.events]
+
+
+def test_deletes_are_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transport, "_DELETE_REPEAT_S", 0.02)
+    sender, listener = FakeSender(), FakeListener()
+    publisher = make_publisher(sender, listener=listener, delete_repeats=2)
+    publisher.delete(DETECTION)
+    assert len(sender.events) == 1  # The first one does not wait.
+    assert _types_sent(publisher, sender, 0.3) == ["t-x-d-d"] * 3
+    assert len({ET.tostring(event) for event in sender.events}) == 1
+    assert listener.calls == [("delete", "det-1")]
+
+
+def test_a_returning_object_is_not_deleted_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transport, "_DELETE_REPEAT_S", 0.02)
+    sender = FakeSender()
+    publisher = make_publisher(sender, delete_repeats=2)
+    publisher.publish_detection(DETECTION)
+    publisher.delete(DETECTION)
+    publisher.publish_detection(DETECTION)
+    assert _types_sent(publisher, sender, 0.1) == ["a-u-G", "t-x-d-d", "a-u-G"]
+
+
+def test_remaining_deletes_are_sent_at_shutdown() -> None:
+    sender = FakeSender()
+    publisher = make_publisher(sender, delete_repeats=2)
+    publisher.delete(DETECTION)
+    publisher.flush_deletes()
+    publisher.flush_deletes()
+    assert len(sender.events) == 3
 
 
 def test_failed_sends_are_counted_but_still_shown_locally() -> None:

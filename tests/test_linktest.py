@@ -45,22 +45,33 @@ def test_messages_are_read_back_from_real_events() -> None:
 
 
 def test_a_delivered_delete_clears_the_marker_on_arrival() -> None:
+    sent = [_update("car", 0, 0), _delete("car", 2, 2)]
     received = [_update("car", 0, 0.5), _delete("car", 2, 2.5)]
-    assert clear_times([_delete("car", 2, 2)], received) == [(pytest.approx(0.5), False)]
+    assert clear_times(sent, received) == [(pytest.approx(0.5), False)]
 
 
 def test_a_lost_delete_leaves_the_marker_until_it_goes_stale() -> None:
-    sent = [_delete("car", 2, 2)]
+    sent = [_update("car", 0, 0), _delete("car", 2, 2)]
     assert clear_times(sent, [_update("car", 0, 0.5)]) == [(pytest.approx(13), True)]
 
 
 def test_a_position_that_arrives_after_the_delete_brings_the_marker_back() -> None:
+    sent = [_update("car", 0, 0), _update("car", 1, 1), _delete("car", 2, 2)]
     received = [_update("car", 0, 0.5), _delete("car", 2, 2.1), _update("car", 1, 2.2)]
-    assert clear_times([_delete("car", 2, 2)], received) == [(pytest.approx(14), True)]
+    assert clear_times(sent, received) == [(pytest.approx(14), True)]
+
+
+def test_a_repeated_delete_counts_from_the_first_one() -> None:
+    sent = [_update("car", 0, 0), *(_delete("car", 2, at) for at in (2, 3, 4))]
+    received = [_update("car", 0, 0.5), _delete("car", 2, 3.5), _delete("car", 2, 4.5)]
+    assert clear_times(sent, received) == [(pytest.approx(1.5), False)]
+    own = [_own(0, 0), _own(1, 1)]
+    summary = analyse([*own, *sent], [_own(0, 0.1), _own(1, 1.1), *received])
+    assert (summary.sent["delete"], summary.delivered["delete"]) == (3, 2)
 
 
 def test_each_appearance_of_a_marker_is_judged_separately() -> None:
-    sent = [_delete("car", 2, 2), _delete("car", 9, 9)]
+    sent = [_update("car", 0, 0), _delete("car", 2, 2), _update("car", 8, 8), _delete("car", 9, 9)]
     received = [
         _update("car", 0, 0.5),
         _delete("car", 2, 2.5),
@@ -73,8 +84,20 @@ def test_each_appearance_of_a_marker_is_judged_separately() -> None:
     ]
 
 
+def test_a_marker_whose_object_came_back_did_not_linger() -> None:
+    sent = [_update("car", 0, 0), _delete("car", 2, 2), _update("car", 2.5, 2.5)]
+    assert clear_times(sent, [_update("car", 0, 0.5), _update("car", 2.5, 3)]) == []
+
+
+def test_an_object_can_come_back_in_the_same_millisecond() -> None:
+    sent = [_update("car", 0, 0), _delete("car", 2, 2), _update("car", 2, 2.03)]
+    received = [_update("car", 0, 0.1), _delete("car", 2, 2.1), _update("car", 2, 2.13)]
+    assert clear_times(sent, received) == [(pytest.approx(0.1), False)]
+
+
 def test_markers_that_were_never_shown_are_left_out() -> None:
-    assert clear_times([_delete("car", 2, 2)], [_delete("car", 2, 2.5)]) == []
+    sent = [_update("car", 0, 0), _delete("car", 2, 2)]
+    assert clear_times(sent, [_delete("car", 2, 2.5)]) == []
 
 
 def test_summary() -> None:

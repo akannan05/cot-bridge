@@ -54,6 +54,7 @@ def make_stage(sender: FakeSender) -> DetectionStage:
             detection_rate_hz=100,
             self_stale_seconds=60,
             detection_stale_seconds=15,
+            delete_repeats=0,
         ),
         yaw=YAW,
         lost_after=1.0,

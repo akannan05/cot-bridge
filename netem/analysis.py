@@ -58,8 +58,12 @@ class Summary:
 
 
 def analyse(sent: Sequence[Message], received: Sequence[Message]) -> Summary:
-    arrived = Counter(m.raw for m in received)
-    delivered = Counter(m.kind for m in sent if arrived[m.raw])
+    # Repeats of a delete are identical, so count copies.
+    arrived = Counter(m.raw for m in sent) & Counter(m.raw for m in received)
+    kinds = {m.raw: m.kind for m in sent}
+    delivered: Counter[str] = Counter()
+    for raw, copies in arrived.items():
+        delivered[kinds[raw]] += copies
     totals = Counter(m.kind for m in sent)
     lags = [m.at - m.time for m in received if m.kind != "delete"]
     clears = clear_times(sent, received)
@@ -81,27 +85,43 @@ def clear_times(sent: Iterable[Message], received: Iterable[Message]) -> list[tu
 
     The viewer is assumed to be simple: a delete removes the marker, any later arrival brings it
     back, and a marker that is not deleted goes away at its stale time. Markers that the viewer
-    never showed are left out.
+    never showed are left out, and so are those that were still there when their object came back.
     """
-    by_uid: dict[str, list[Message]] = {}
+    # An object that comes back gets its old marker back, so a marker can have several lives, each
+    # ended by a delete. The order of sending tells them apart. Times can be equal.
+    lives: dict[str, list[Message | None]] = {}  # The delete that ended each life, if any.
+    returns: dict[tuple[str, int], float] = {}
+    life_of: dict[str, tuple[str, int]] = {}
+    for message in sent:
+        if message.raw in life_of:
+            continue  # A repeated delete.
+        ends = lives.setdefault(message.uid, [None])
+        life = (message.uid, len(ends) - 1)
+        life_of[message.raw] = life
+        if message.kind == "delete":
+            ends[-1] = message
+            ends.append(None)
+        else:
+            returns.setdefault(life, message.time)
+
+    history: dict[tuple[str, int], list[Message]] = {}
     for message in received:
-        by_uid.setdefault(message.uid, []).append(message)
-    previous: dict[str, float] = {}
+        history.setdefault(life_of[message.raw], []).append(message)
+
     results = []
-    for delete in sent:
-        if delete.kind != "delete":
-            continue
-        # An object that comes back into range gets its old marker back, so look only at the
-        # messages since the delete before this one.
-        since = previous.get(delete.uid, 0.0)
-        previous[delete.uid] = delete.time
-        history = [m for m in by_uid.get(delete.uid, []) if since < m.time <= delete.time]
-        updates = [m for m in history if m.kind != "delete"]
-        if not updates:
-            continue
-        stale = max(m.stale for m in updates)
-        removed = history[-1].at if history[-1].kind == "delete" else math.inf
-        results.append((max(0.0, min(removed, stale) - delete.time), stale < removed))
+    for uid, ends in lives.items():
+        for number, delete in enumerate(ends):
+            arrived = history.get((uid, number), [])
+            updates = [i for i, m in enumerate(arrived) if m.kind != "delete"]
+            if delete is None or not updates:
+                continue
+            stale = max(arrived[i].stale for i in updates)
+            # The first delete that no position arrived after.
+            removed = next((m.at for m in arrived[updates[-1] + 1 :]), math.inf)
+            expired = stale < removed
+            if expired and returns.get((uid, number + 1), math.inf) < stale:
+                continue
+            results.append((max(0.0, min(removed, stale) - delete.time), expired))
     return results
 
 

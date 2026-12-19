@@ -2,10 +2,11 @@
 
 import asyncio
 import logging
+import math
 import socket
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from ipaddress import IPv4Address
 from typing import Protocol, Self
@@ -15,6 +16,9 @@ from cotbridge.metrics import Metrics
 from cotbridge.track import UNKNOWN_ACCURACY, Track
 
 log = logging.getLogger(__name__)
+
+# Spread out, because a radio that drops one message often drops those right after it as well.
+_DELETE_REPEAT_S = 1.0
 
 
 class Sender(Protocol):
@@ -113,6 +117,13 @@ class RateLimiter:
         self._next_slot.pop(uid, None)
 
 
+@dataclass(slots=True)
+class _PendingDelete:
+    event: bytes
+    repeats_left: int
+    due: float
+
+
 class Publisher:
     """Encodes tracks and sends them.
 
@@ -130,6 +141,7 @@ class Publisher:
         detection_rate_hz: float,
         self_stale_seconds: float,
         detection_stale_seconds: float,
+        delete_repeats: int,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sender = sender
@@ -139,6 +151,8 @@ class Publisher:
         self._detection_limiter = RateLimiter(detection_rate_hz)
         self._self_stale = self_stale_seconds
         self._detection_stale = detection_stale_seconds
+        self._delete_repeats = delete_repeats
+        self._pending_deletes: dict[str, _PendingDelete] = {}
         self._monotonic = monotonic
         self._last_self: Track | None = None
         self._last_self_at = 0.0
@@ -154,14 +168,48 @@ class Publisher:
     def publish_detection(self, track: Track) -> None:
         """Send a detected object."""
         if self._allow(self._detection_limiter, track):
+            # The object is back, so a repeated delete would remove a live marker.
+            self._pending_deletes.pop(track.uid, None)
             self._publish("detection", track, How.DERIVED, self._detection_stale)
 
     def delete(self, track: Track) -> None:
-        """Tell viewers to remove a detected object. Never rate limited."""
+        """Tell viewers to remove a detected object. Never rate limited.
+
+        Unlike a position, a delete is not replaced by a newer one if it gets lost. It is sent
+        again later by ``repeat_deletes``.
+        """
         self._detection_limiter.forget(track.uid)
         self._listener.on_delete(track.uid)
         event = encode_delete(track, at=datetime.now(UTC), stale_seconds=self._detection_stale)
         self._send("delete", event)
+        if self._delete_repeats:
+            self._pending_deletes[track.uid] = _PendingDelete(
+                event, self._delete_repeats, self._monotonic() + _DELETE_REPEAT_S
+            )
+
+    async def repeat_deletes(self) -> None:
+        """Send deletes again when they are due. Runs until cancelled."""
+        while True:
+            now = self._monotonic()
+            for uid, pending in list(self._pending_deletes.items()):
+                if pending.due <= now:
+                    self._repeat(uid, pending)
+            # Deletes that are added during the wait fall due after it.
+            next_due = min((p.due for p in self._pending_deletes.values()), default=math.inf)
+            await asyncio.sleep(min(_DELETE_REPEAT_S, next_due - now))
+
+    def flush_deletes(self) -> None:
+        """Send all remaining repeats at once, before shutting down."""
+        while self._pending_deletes:
+            for uid, pending in list(self._pending_deletes.items()):
+                self._repeat(uid, pending)
+
+    def _repeat(self, uid: str, pending: _PendingDelete) -> None:
+        self._send("delete", pending.event)
+        pending.repeats_left -= 1
+        pending.due += _DELETE_REPEAT_S
+        if not pending.repeats_left:
+            del self._pending_deletes[uid]
 
     async def heartbeat(self, interval: float) -> None:
         """Keep the bridge's marker alive while no GPS fixes arrive. Runs until cancelled.
