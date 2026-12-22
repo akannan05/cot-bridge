@@ -1,4 +1,4 @@
-.PHONY: install assets lint test run build-multiarch linktest benchmark
+.PHONY: install assets lint test run build-multiarch linktest benchmark evaluate-cutoff
 
 install:  ## Create .venv and install the package with dev tools, at locked versions
 	uv sync --extra dev
@@ -32,3 +32,7 @@ benchmark:  ## Measure how fast the bridge runs on this machine, inside the Dock
 	docker compose build -q bridge
 	docker compose run --rm -v ./scripts/benchmark.py:/app/scripts/benchmark.py:ro \
 		--entrypoint python bridge scripts/benchmark.py
+
+evaluate-cutoff:  ## Measure how well objects cut off by the side of the picture are placed.
+	uv run python scripts/fetch_assets.py --drive all
+	uv run python scripts/evaluate_cutoff.py --output results/cutoff.json

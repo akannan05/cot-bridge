@@ -128,7 +128,7 @@ cot-bridge/
     inputs/               # gps_sim.py, nmea.py, detector.py
     web/                  # FastAPI server, WebSocket feed, static Leaflet page
   netem/                  # link emulation: relay, link test, analysis, profiles.yaml
-  scripts/                # fetch_assets.py, add_drive.py, benchmark.py
+  scripts/                # fetch_assets.py, add_drive.py, benchmark.py, evaluate_cutoff.py
   tests/
   data/                   # drives.toml and one GPX per drive; videos are fetched, not committed
   models/README.md        # about the detection model, which is also fetched
@@ -149,6 +149,7 @@ make run DRIVE=sf_drive  # python -m cotbridge --config config.example.yaml
 make build-multiarch  # docker buildx build --platform linux/amd64,linux/arm64 -t cot-bridge .
 make linktest PROFILE=degraded
 make benchmark        # CPU use, latency and top speed, inside the Docker image
+make evaluate-cutoff  # accuracy of placing objects cut off by the side of the picture
 ```
 
 ## Metrics to capture (into README "Results")

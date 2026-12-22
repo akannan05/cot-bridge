@@ -1,0 +1,35 @@
+{
+  "drives": [
+    "sf_drive",
+    "city_turns",
+    "busy_street",
+    "stop_and_go",
+    "night_city",
+    "highway"
+  ],
+  "cut_off_sightings": 1953,
+  "error_m": {
+    "p50": 0.57,
+    "p95": 2.53
+  },
+  "within_camera_error_percent": 97.7,
+  "sightings": 30357,
+  "placed_percent": {
+    "whole_boxes_only": 52.0,
+    "with_cut_off_boxes": 64.2
+  },
+  "objects_on_map": {
+    "whole_boxes_only": 437,
+    "with_cut_off_boxes": 469
+  },
+  "median_aspect": {
+    "car": {
+      "median": 1.42,
+      "boxes": 25292
+    },
+    "person": {
+      "median": 0.42,
+      "boxes": 42
+    }
+  }
+}

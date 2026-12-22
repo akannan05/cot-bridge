@@ -232,6 +232,24 @@ The camera settings for the sample drive come from the recording itself:
 The 0.8° comes from comparing camera distances with the vehicle's radar for moving cars, which is a
 small sample of 125 sightings. Slopes and suspension movement account for much of it.
 
+### Objects at the side of the picture
+
+When an object is cut off by the side of the picture, the centre of its box is out of view. Its full
+width is then worked out from the height of its box, and from the shape the box had when the object
+was last fully in view. An object that has never been fully in view is given a typical shape: cars
+are 1.42 times as wide as they are high, and people 0.42 times, the medians on the six drives. Other
+objects are not placed while cut off, and neither is anything with less than 40% of its width in view.
+
+`make evaluate-cutoff` tests this. It hides the outer quarter of each side of every frame, places the
+objects that are cut off by that narrower view, and compares them with where the full picture places
+them. On the six drives it found 1,953 such sightings. The median error was 0.57 m and the 95th
+percentile 2.53 m, mostly in range, because the nearest part of the object is often out of view.
+97.7% of the errors were within the estimated error from the camera's aim alone, so `ce` is not made
+any larger. The results are in [results/cutoff.json](results/cutoff.json).
+
+Placing these objects raises the share of sightings that are put on the map from 52.0% to 64.2%, and
+the number of objects that ever appear on the map from 437 to 469.
+
 ## Endpoints
 
 | Path | Purpose |
@@ -307,7 +325,8 @@ the bridge in WSL2, `127.0.0.1` inside WSL2 is a different machine, unless WSL u
 - The inputs are recordings, and the radio link is emulated. No real GPS receiver or radio was used.
 - The ground is assumed to be flat and level with the bridge. Positions are wrong on hills.
 - Objects beyond 40 m are ignored, because a dashcam is too low to judge longer distances.
-- Objects are not placed while they are cut off by the edge of the searched area.
+- An object cut off by the side of the picture is placed only while at least 40% of it is in view.
+  One cut off by the bottom of the searched area is not placed at all.
 - Objects are followed by box overlap alone. One that is hidden for over a second comes back as a new
   object, so a row of parked cars produces many short-lived markers.
 - A drive repeats every minute, so the vehicle jumps back to the start.
@@ -319,6 +338,7 @@ make lint       # ruff and mypy --strict
 make test
 make linktest   # 5 minutes on an emulated link. PROFILE is good, degraded or bad
 make benchmark
+make evaluate-cutoff  # placing objects at the side of the picture. Needs every drive
 ```
 
 ## License

@@ -142,12 +142,58 @@ def test_a_jump_in_the_video_starts_afresh() -> None:
 
 
 @pytest.mark.parametrize(
-    "box", [Box(0, 60, 20, 100), Box(180, 60, 200, 100), Box(90, 160, 110, 190)], ids=str
+    ("box", "label"),
+    [
+        (Box(0, 60, 20, 100), "car"),  # 35% of a typical car's width
+        (Box(180, 60, 200, 100), "car"),
+        (Box(0, 60, 200, 100), "car"),  # cut off on both sides
+        (Box(0, 60, 20, 100), "bicycle"),  # no typical width to go by
+        (Box(90, 160, 110, 190), "car"),  # cut off at the bottom
+    ],
+    ids=str,
 )
-def test_objects_cut_off_by_the_image_edge_are_not_placed(box: Box) -> None:
+def test_objects_mostly_out_of_view_are_not_placed(box: Box, label: str) -> None:
     sender = FakeSender()
-    make_stage(sender).process(frame(0, Detection(box, "car", 0.9)), OWN)
+    make_stage(sender).process(frame(0, Detection(box, label, 0.9)), OWN)
     assert sender.events == []
+
+
+def bearing_from_camera(event: ET.Element) -> float:
+    """Where the marker is, clockwise from the direction the camera faces (east)."""
+    point = event.find("point")
+    assert point is not None
+    there = float(point.attrib["lat"]), float(point.attrib["lon"])
+    return distance_and_bearing(OWN_TRACK.lat, OWN_TRACK.lon, *there)[1] - 90
+
+
+def column_bearing(u: float) -> float:
+    """The bearing of pixel column ``u`` on the image's middle row, as the test camera sees it."""
+    ground = Camera(pitch_deg=45, height_m=10, hfov_deg=90, max_range_m=100, aim_error_deg=1)
+    point = ground.locate(u, 100, 200, 200)
+    assert point is not None
+    return point.bearing
+
+
+def test_object_cut_off_at_the_side_keeps_the_width_it_had_in_full_view() -> None:
+    sender = FakeSender()
+    stage = make_stage(sender)
+    # Twice as wide as high. Seen before the position is known, so it is not yet on the map.
+    stage.process(frame(0, Detection(Box(10, 60, 90, 100), "car", 0.9)), None)
+    # It moves left, out of the picture. 50 of its 80 pixels are still in view.
+    stage.process(frame(0.1, Detection(Box(0, 60, 50, 100), "car", 0.9)), OWN)
+    (event,) = sender.events
+    assert bearing_from_camera(event) == pytest.approx(column_bearing(10), abs=0.2)
+
+
+@pytest.mark.parametrize(("left", "right", "centre"), [(0, 12, 3.6), (188, 200, 196.4)])
+def test_object_cut_off_from_the_start_is_given_a_typical_width(
+    left: float, right: float, centre: float
+) -> None:
+    sender = FakeSender()
+    # A typical person is 0.42 times as wide as high: 16.8 pixels here.
+    make_stage(sender).process(frame(0, Detection(Box(left, 60, right, 100), "person", 0.9)), OWN)
+    (event,) = sender.events
+    assert bearing_from_camera(event) == pytest.approx(column_bearing(centre), abs=0.2)
 
 
 def test_marker_is_deleted_when_an_object_in_view_can_no_longer_be_placed() -> None:
